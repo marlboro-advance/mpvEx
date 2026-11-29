@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -66,8 +67,13 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.components.RemoteImage
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.tvContextMenu
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
+import app.gyrolet.mpvrx.ui.player.mimeTypeFormatBadge
+import app.gyrolet.mpvrx.ui.player.resolutionLabelBadge
+import app.gyrolet.mpvrx.ui.player.subtitleFormatBadge
+import app.gyrolet.mpvrx.ui.player.videoCodecBadge
 import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.ui.tv.tvFocusMemory
 import app.gyrolet.mpvrx.utils.storage.VideoScanUtils
@@ -586,6 +592,12 @@ fun VideoCard(
             }
 
             if (isGridMode && ((showResolutionChip && hasResolution) || (showFramerateInResolution && hasFps))) {
+              val gridResBadge =
+                if (showResolutionChip && hasResolution) {
+                  remember(resolutionBase) { resolutionLabelBadge(resolutionBase) }
+                } else {
+                  null
+                }
               val displayResolution =
                 if (showResolutionChip && hasResolution) resolutionText else "$fpsOnly FPS"
               Box(
@@ -596,11 +608,33 @@ fun VideoCard(
                     .cardOverlay()
                     .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
-                Text(
-                  text = displayResolution,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = Color.White,
-                )
+                if (gridResBadge?.asset != null) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                  ) {
+                    FormatBadge(
+                      badge = gridResBadge,
+                      logoHeight = 12.dp,
+                      foreground = Color.White,
+                      darkBackground = true,
+                      colorize = false,
+                    )
+                    if (showFramerateInResolution && hasFps) {
+                      Text(
+                        text = "@$fpsOnly",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                      )
+                    }
+                  }
+                } else {
+                  Text(
+                    text = displayResolution,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                  )
+                }
               }
             }
 
@@ -678,18 +712,34 @@ fun VideoCard(
                 SourceChip(label = sourceLabel, color = sourceColor ?: MaterialTheme.colorScheme.surfaceContainerHigh)
               }
               if (hasSubtitleChips) {
+                val subBgDark = MaterialTheme.colorScheme.primary.luminance() < 0.45f
                 subtitleCodecs.forEach { codec ->
-                  Text(
-                    text = codec,
-                    style = MaterialTheme.typography.labelSmall,
+                  val subBadge = remember(codec) { subtitleFormatBadge(codec = codec) }
+                  Box(
                     modifier =
                       Modifier
                         .background(
                           MaterialTheme.colorScheme.primary,
                           AppShapeScale.small,
                         ).padding(horizontal = 8.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                  )
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    if (subBadge?.asset != null) {
+                      FormatBadge(
+                        badge = subBadge,
+                        logoHeight = 12.dp,
+                        foreground = MaterialTheme.colorScheme.onPrimary,
+                        darkBackground = subBgDark,
+                        colorize = false,
+                      )
+                    } else {
+                      Text(
+                        text = codec,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                      )
+                    }
+                  }
                 }
               }
               if (hasSizeChip) {
@@ -708,19 +758,44 @@ fun VideoCard(
 
               if (!isGridMode && showResolutionChip && !video.isAudio) {
                 if (hasResolution) {
-                  val displayResolution = resolutionText
-
-                  Text(
-                    displayResolution,
-                    style = MaterialTheme.typography.labelSmall,
+                  val resBadge = remember(resolutionBase) { resolutionLabelBadge(resolutionBase) }
+                  val chipBgDark = MaterialTheme.colorScheme.surfaceContainerHigh.luminance() < 0.45f
+                  Box(
                     modifier =
                       Modifier
                         .background(
                           MaterialTheme.colorScheme.surfaceContainerHigh,
                           AppShapeScale.small,
                         ).padding(horizontal = 8.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    if (resBadge?.asset != null) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                      ) {
+                        FormatBadge(
+                          badge = resBadge,
+                          logoHeight = 13.dp,
+                          foreground = MaterialTheme.colorScheme.onSurface,
+                          darkBackground = chipBgDark,
+                        )
+                        if (showFramerateInResolution && hasFps) {
+                          Text(
+                            text = "@$fpsOnly",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                          )
+                        }
+                      }
+                    } else {
+                      Text(
+                        resolutionText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                    }
+                  }
                 }
               }
               if (!video.isAudio && showFramerateInResolution && hasFps && !(showResolutionChip && hasResolution)) {
@@ -1012,18 +1087,34 @@ fun VideoCard(
                   CodecSupportIndicator(video = video)
                 }
                 if (hasSubtitleChips) {
+                  val subBgDark = MaterialTheme.colorScheme.primary.luminance() < 0.45f
                   subtitleCodecs.forEach { codec ->
-                    Text(
-                      text = codec,
-                      style = MaterialTheme.typography.labelSmall,
+                    val subBadge = remember(codec) { subtitleFormatBadge(codec = codec) }
+                    Box(
                       modifier =
                         Modifier
                           .background(
                             MaterialTheme.colorScheme.primary,
                             AppShapeScale.small,
                           ).padding(horizontal = 8.dp, vertical = 4.dp),
-                      color = MaterialTheme.colorScheme.onPrimary,
-                    )
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      if (subBadge?.asset != null) {
+                        FormatBadge(
+                          badge = subBadge,
+                          logoHeight = 12.dp,
+                          foreground = MaterialTheme.colorScheme.onPrimary,
+                          darkBackground = subBgDark,
+                          colorize = false,
+                        )
+                      } else {
+                        Text(
+                          text = codec,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                      }
+                    }
                   }
                 }
                 if (hasSizeChip) {
@@ -1042,19 +1133,44 @@ fun VideoCard(
                 // Resolution and Framerate logic (List view)
                 if (showResolutionChip && !video.isAudio) {
                   if (hasResolution) {
-                    val displayResolution = resolutionText
-
-                    Text(
-                      displayResolution,
-                      style = MaterialTheme.typography.labelSmall,
+                    val resBadge = remember(resolutionBase) { resolutionLabelBadge(resolutionBase) }
+                    val chipBgDark = MaterialTheme.colorScheme.surfaceContainerHigh.luminance() < 0.45f
+                    Box(
                       modifier =
                         Modifier
                           .background(
                             MaterialTheme.colorScheme.surfaceContainerHigh,
                             AppShapeScale.small,
                           ).padding(horizontal = 8.dp, vertical = 4.dp),
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      if (resBadge?.asset != null) {
+                        Row(
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                          FormatBadge(
+                            badge = resBadge,
+                            logoHeight = 13.dp,
+                            foreground = MaterialTheme.colorScheme.onSurface,
+                            darkBackground = chipBgDark,
+                          )
+                          if (showFramerateInResolution && hasFps) {
+                            Text(
+                              text = "@$fpsOnly",
+                              style = MaterialTheme.typography.labelSmall,
+                              color = MaterialTheme.colorScheme.onSurface,
+                            )
+                          }
+                        }
+                      } else {
+                        Text(
+                          resolutionText,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurface,
+                        )
+                      }
+                    }
                   }
                 }
                 if (!video.isAudio && showFramerateInResolution && hasFps && !(showResolutionChip && hasResolution)) {
@@ -1125,23 +1241,47 @@ private fun CodecSupportIndicator(
       app.gyrolet.mpvrx.utils.media.VideoDecodeSupport.UNSUPPORTED -> if (compact) "NO" else "Unsupported"
       app.gyrolet.mpvrx.utils.media.VideoDecodeSupport.UNKNOWN -> "Unknown"
     }
+  val codecBadge =
+    remember(support.codecLabel, video.videoCodecMimeType) {
+      videoCodecBadge(support.codecLabel)?.takeIf { it.asset != null }
+        ?: mimeTypeFormatBadge(video.videoCodecMimeType)?.takeIf { it.asset != null }
+    }
+  val chipBg = MaterialTheme.colorScheme.surfaceContainerHigh
   Row(
     modifier =
       modifier
         .cardOverlay(
           shape = AppShapeScale.small,
-          containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+          containerColor = chipBg,
         ).padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 3.dp else 4.dp),
     verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Text(
-      text = "${support.codecLabel} · $statusLabel",
-      style = MaterialTheme.typography.labelSmall,
-      fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onSurface,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    if (codecBadge != null) {
+      FormatBadge(
+        badge = codecBadge,
+        logoHeight = if (compact) 11.dp else 13.dp,
+        foreground = MaterialTheme.colorScheme.onSurface,
+        darkBackground = chipBg.luminance() < 0.45f,
+      )
+      Text(
+        text = "· $statusLabel",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    } else {
+      Text(
+        text = "${support.codecLabel} · $statusLabel",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 

@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +76,8 @@ import app.gyrolet.mpvrx.repository.subtitle.subdlGroupEpisodeRange
 import app.gyrolet.mpvrx.repository.subtitle.withSelectedSubdlGroupEpisode
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
+import app.gyrolet.mpvrx.ui.player.subtitleFormatBadge
 import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.utils.media.MediaInfoParser
 import kotlinx.collections.immutable.ImmutableList
@@ -592,12 +595,25 @@ fun OnlineSubtitleRow(
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.outlineVariant,
             )
-            Text(
-              text = format.uppercase(),
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.outline,
-              fontWeight = FontWeight.Bold,
-            )
+            val formatBadge =
+              remember(format) {
+                subtitleFormatBadge(codec = format, externalFilename = "sub.$format")
+              }
+            if (formatBadge?.asset != null) {
+              FormatBadge(
+                badge = formatBadge,
+                logoHeight = 14.dp,
+                foreground = MaterialTheme.colorScheme.outline,
+                darkBackground = MaterialTheme.colorScheme.surface.luminance() < 0.45f,
+              )
+            } else {
+              Text(
+                text = format.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           }
 
           // Perfect sync indicator

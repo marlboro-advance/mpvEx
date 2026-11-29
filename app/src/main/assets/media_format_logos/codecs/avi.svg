@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 61.59 24">
+  <title>AVI Container</title>
+  <rect x="1.5" y="4" width="16" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 4v16M13.5 4v16M1.5 9h4M13.5 9h4M1.5 15h4M13.5 15h4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+  <path fill="currentColor" transform="translate(22 4.47)" d="M7.81 3.28C7.8 3.44 7.75 3.72 7.66 4.1C7.58 4.49 7.16 6.14 6.39 9.06L9.27 9.06L8.22 4.97C8.07 4.36 7.97 3.8 7.92 3.28L7.81 3.28ZM5.19 0L10.81 0L15.69 15.05L10.77 15.05L10.11 12.28L5.62 12.28L4.9 15.05L0 15.05L5.19 0ZM16.08 0L20.96 0L23.26 9.27C23.45 10.02 23.55 10.58 23.57 10.95L23.67 10.95C23.72 10.48 23.82 9.9 24 9.21L26.23 0L30.96 0L26.04 15.05L20.94 15.05L16.08 0ZM32.55 0L37.09 0L37.09 15.05L32.55 15.05L32.55 0Z"/>
+</svg>

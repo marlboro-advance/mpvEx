@@ -3,7 +3,6 @@
 package app.gyrolet.mpvrx.ui.player.controls.components
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -49,7 +48,7 @@ import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
 import app.gyrolet.mpvrx.ui.player.observePlaybackFormatBadges
 import org.koin.compose.koinInject
 
-private val BrandBackingShape = RoundedCornerShape(5.dp)
+private val BadgeRailShape = RoundedCornerShape(12.dp)
 private const val UNIFORM_TEXT_SCALE = 0.72f
 
 @Composable
@@ -69,12 +68,10 @@ internal fun PlaybackFormatBadgeRow(
   val backgroundLevel = LocalPlayerButtonsOpacity.current
   val foreground = if (tvButtonBackground == null) playerButtonContentColor() else Color.White
   val surfaceColor =
-    if (tvButtonBackground ==
-      null
-    ) {
-      playerButtonColorScheme().surfaceContainerHigh
-    } else {
-      Color(0xFF232323)
+    when {
+      tvButtonBackground != null -> Color(0xFF232323)
+      foreground.luminance() >= 0.45f -> Color(0xFF141418)
+      else -> playerButtonColorScheme().surfaceContainerHigh
     }
   val inkEdge =
     if (liquidGlassActive() || backgroundLevel < 0.45f) {
@@ -82,15 +79,16 @@ internal fun PlaybackFormatBadgeRow(
     } else {
       Color.Unspecified
     }
-  // Badges float over the player artwork; no plate is drawn behind the row.
-  MediaFormatBadges(
-    badges = badges,
-    modifier = modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-    foreground = foreground,
-    background = surfaceColor,
-    inkEdge = inkEdge,
-    colorize = colorizeBadges,
-  )
+  PlayerControlSurface(BadgeRailShape, modifier, baseColor = tvButtonBackground) {
+    MediaFormatBadges(
+      badges = badges,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+      foreground = foreground,
+      background = surfaceColor,
+      inkEdge = inkEdge,
+      colorize = colorizeBadges,
+    )
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -103,17 +101,19 @@ internal fun MediaFormatBadges(
   inkEdge: Color = Color.Unspecified,
   colorize: Boolean = true,
   rowSpacing: Dp = 4.dp,
+  logoHeight: Dp = MediaBadgeLogoHeight,
+  badgeSpacing: Dp = 8.dp,
 ) {
   if (badges.isEmpty()) return
   FlowRow(
     modifier = modifier,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    horizontalArrangement = Arrangement.spacedBy(badgeSpacing),
     verticalArrangement = Arrangement.spacedBy(rowSpacing),
   ) {
     badges.forEach { badge ->
       FormatBadge(
         badge = badge,
-        logoHeight = MediaBadgeLogoHeight,
+        logoHeight = logoHeight,
         foreground = foreground,
         inkEdge = inkEdge,
         darkBackground = background.luminance() < 0.45f,
@@ -125,14 +125,14 @@ internal fun MediaFormatBadges(
 }
 
 @Composable
-private fun FormatBadge(
+internal fun FormatBadge(
   badge: PlaybackFormatBadge,
-  logoHeight: Dp,
-  foreground: Color,
-  inkEdge: Color,
-  darkBackground: Boolean,
-  colorize: Boolean,
   modifier: Modifier = Modifier,
+  logoHeight: Dp = MediaBadgeLogoHeight,
+  foreground: Color = MaterialTheme.colorScheme.onSurface,
+  inkEdge: Color = Color.Unspecified,
+  darkBackground: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.45f,
+  colorize: Boolean = true,
 ) {
   val description =
     if (badge.isChannelLayout) {
@@ -171,34 +171,20 @@ private fun FormatBadge(
       )
     } else {
       val aspect = painter.intrinsicSize.width / painter.intrinsicSize.height
-      val artwork = badge.artwork
-      val contrast =
-        when (artwork) {
-          BadgeArtwork.OnDark -> Color(0xFF25262B).takeUnless { darkBackground }
-          BadgeArtwork.OnLight -> Color(0xFFF6F4F8).takeIf { darkBackground }
-          BadgeArtwork.ThemeInk, BadgeArtwork.Original -> null
-        }
-      val needsBacking = artwork == BadgeArtwork.OnDark || artwork == BadgeArtwork.OnLight
-      val backing =
-        if (contrast == null) Modifier else Modifier.background(contrast, BrandBackingShape)
-      val useThemeInk = artwork == BadgeArtwork.ThemeInk
-      val edge = if (useThemeInk && inkEdge.isSpecified) Modifier.logoInkEdge(painter, inkEdge) else Modifier
-      Box(
-        backing.then(if (needsBacking) Modifier.padding(horizontal = 3.dp) else Modifier),
-      ) {
-        Image(
-          painter = painter,
-          contentDescription = description,
-          colorFilter =
-            when {
-              useThemeInk -> ColorFilter.tint(badgeForeground)
-              !colorize && !badge.preserveColors -> GrayscaleLogoFilter
-              else -> null
-            },
-          contentScale = ContentScale.Fit,
-          modifier = Modifier.size(width = logoHeight * aspect, height = logoHeight).then(edge),
-        )
-      }
+      val useThemeInk = badge.artwork == BadgeArtwork.ThemeInk
+      val edge = if (inkEdge.isSpecified) Modifier.logoInkEdge(painter, inkEdge) else Modifier
+      Image(
+        painter = painter,
+        contentDescription = description,
+        colorFilter =
+          when {
+            useThemeInk -> ColorFilter.tint(badgeForeground)
+            !colorize && !badge.preserveColors -> GrayscaleLogoFilter
+            else -> null
+          },
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.size(width = logoHeight * aspect, height = logoHeight).then(edge),
+      )
     }
   }
 }

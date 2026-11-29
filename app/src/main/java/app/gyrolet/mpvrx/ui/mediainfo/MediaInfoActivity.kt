@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -100,9 +101,13 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.components.ConnectedInfoStatCard
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
+import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.MediaFormatBadges
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
+import app.gyrolet.mpvrx.ui.player.imageFormatBadge
 import app.gyrolet.mpvrx.ui.player.resolveLocalPath
+import app.gyrolet.mpvrx.ui.player.sourceBadge
 import app.gyrolet.mpvrx.ui.theme.AppConnectedControlShapeTokens
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
@@ -825,12 +830,23 @@ internal object MediaInfoDetails {
     val formatLabel = mediaInfo.general.format.ifBlank { "Unknown" }
 
     val colorizeBadges by koinInject<AppearancePreferences>().colorizeMediaFormatBadges.collectAsState()
-    val formatBadges = remember(mediaInfo, fileName) { mediaInfo.overviewBadges(fileName) }
+    val imageFormatName = imageValue("Format").takeIf { isImageFile && it.isNotBlank() }
+    val formatBadges =
+      remember(mediaInfo, fileName, imageFormatName) {
+        mediaInfo.overviewBadges(fileName, imageFormat = imageFormatName)
+      }
+    val heroFormatBadge =
+      remember(formatLabel, fileName, imageFormatName) {
+        imageFormatBadge(imageFormatName ?: formatLabel)
+          ?: sourceBadge(normalizeMediaInfoContainer(formatLabel), fileName)
+      }
     val heroChips =
-      remember(mediaInfo, sections) {
+      remember(mediaInfo, sections, imageFormatName) {
         buildList {
           if (isImageFile) {
-            imageValue("Format").takeIf(String::isNotBlank)?.let { add(it) }
+            if (imageFormatName != null && imageFormatBadge(imageFormatName) == null) {
+              add(imageFormatName)
+            }
             if (imageResolution.isNotBlank()) add(imageResolution)
           }
         }
@@ -876,16 +892,29 @@ internal object MediaInfoDetails {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
+            val heroPillBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
             Surface(
               shape = MaterialTheme.shapes.small,
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+              color = heroPillBg,
               contentColor = MaterialTheme.colorScheme.primary,
             ) {
-              Text(
-                text = formatLabel.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-              )
+              if (heroFormatBadge?.asset != null) {
+                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                  FormatBadge(
+                    badge = heroFormatBadge,
+                    logoHeight = 16.dp,
+                    foreground = MaterialTheme.colorScheme.primary,
+                    darkBackground = MaterialTheme.colorScheme.surface.luminance() < 0.45f,
+                    colorize = colorizeBadges,
+                  )
+                }
+              } else {
+                Text(
+                  text = formatLabel.uppercase(),
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+              }
             }
             Text(
               text = fileName,
@@ -906,13 +935,16 @@ internal object MediaInfoDetails {
         )
       }
       if (formatBadges.isNotEmpty()) {
-        MediaFormatBadges(
-          badges = formatBadges,
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-          background = MaterialTheme.colorScheme.surfaceContainerLow,
-          colorize = colorizeBadges,
-          rowSpacing = 8.dp,
-        )
+        val background = MaterialTheme.colorScheme.surfaceContainerLow
+        Surface(shape = MaterialTheme.shapes.large, color = background) {
+          MediaFormatBadges(
+            badges = formatBadges,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            background = background,
+            colorize = colorizeBadges,
+            rowSpacing = 8.dp,
+          )
+        }
       }
       if (heroChips.isNotEmpty()) {
         HeroChipRow(heroChips)
@@ -1195,6 +1227,8 @@ internal object MediaInfoDetails {
   private fun StreamCard(
     title: String,
     badge: String?,
+    formatBadge: PlaybackFormatBadge? = null,
+    language: String? = null,
     icon: app.gyrolet.mpvrx.ui.icons.AppIcon,
     headerBgColor: Color,
     headerTextColor: Color,
@@ -1247,13 +1281,36 @@ internal object MediaInfoDetails {
                 shape = MaterialTheme.shapes.medium,
                 color = headerTextColor.copy(alpha = 0.12f),
               ) {
-                Text(
-                  text = badge,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = headerTextColor,
-                  softWrap = true,
-                )
+                if (formatBadge?.asset != null) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    FormatBadge(
+                      badge = formatBadge,
+                      logoHeight = 15.dp,
+                      foreground = headerTextColor,
+                      darkBackground = headerBgColor.luminance() < 0.45f,
+                      colorize = false,
+                    )
+                    if (!language.isNullOrBlank()) {
+                      Text(
+                        text = "($language)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = headerTextColor,
+                      )
+                    }
+                  }
+                } else {
+                  Text(
+                    text = badge,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = headerTextColor,
+                    softWrap = true,
+                  )
+                }
               }
             }
           }
@@ -1420,6 +1477,8 @@ internal object MediaInfoDetails {
         StreamCard(
           title = "$streamTypeLabel #${index + 1}",
           badge = badgeLabel,
+          formatBadge = streamFormatBadge(streamTypeLabel, format),
+          language = language,
           icon = icon,
           headerBgColor = headerBgColor,
           headerTextColor = headerTextColor,

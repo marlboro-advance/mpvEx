@@ -123,6 +123,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -188,6 +189,7 @@ import app.gyrolet.mpvrx.ui.player.PlayerViewModel
 import app.gyrolet.mpvrx.ui.player.RepeatMode
 import app.gyrolet.mpvrx.ui.player.Sheets
 import app.gyrolet.mpvrx.ui.player.controls.components.AbLoopIcon
+import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.MiniAudioVisualizer
 import app.gyrolet.mpvrx.ui.player.controls.components.SeekbarWithTimers
 import app.gyrolet.mpvrx.ui.player.controls.components.SweepingLyricText
@@ -1846,31 +1848,66 @@ fun AudioPlayerControls(
             )
           }
 
-          Text(
-            text =
-              if (isCompactLandscape && audioFormatInfo != null) {
-                "${audioFormatInfo.codecLabel} · $qualityLabel"
-              } else {
-                stringResource(R.string.ui_now_playing)
-              },
-            style = MaterialTheme.typography.labelSmall,
-            color =
-              if (showImmersiveArtwork) {
-                immersiveHeaderContentColor.copy(alpha = 0.92f)
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              },
-            letterSpacing = 2.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier =
-              Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = audioHeaderSize + 4.dp)
-                .clickable(
-                  enabled = isCompactLandscape && audioFormatInfo != null,
-                ) { onOpenSheet(Sheets.AudioProperties) },
-          )
+          val headerTextColor =
+            if (showImmersiveArtwork) {
+              immersiveHeaderContentColor.copy(alpha = 0.92f)
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            }
+          if (isCompactLandscape && audioFormatInfo != null && audioFormatInfo.codecBadge.asset != null) {
+            Row(
+              modifier =
+                Modifier
+                  .align(Alignment.Center)
+                  .padding(horizontal = audioHeaderSize + 4.dp)
+                  .clickable { onOpenSheet(Sheets.AudioProperties) },
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              FormatBadge(
+                badge = audioFormatInfo.codecBadge,
+                logoHeight = 14.dp,
+                foreground = headerTextColor,
+                darkBackground =
+                  if (showImmersiveArtwork) {
+                    immersiveHeaderContentColor.luminance() >= 0.45f
+                  } else {
+                    MaterialTheme.colorScheme.surface.luminance() < 0.45f
+                  },
+              )
+              if (audioFormatInfo.quality != AudioQuality.Unknown) {
+                Text(
+                  text = "· $qualityLabel",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = headerTextColor,
+                  letterSpacing = 1.5.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          } else {
+            Text(
+              text =
+                if (isCompactLandscape && audioFormatInfo != null) {
+                  "${audioFormatInfo.codecLabel} · $qualityLabel"
+                } else {
+                  stringResource(R.string.ui_now_playing)
+                },
+              style = MaterialTheme.typography.labelSmall,
+              color = headerTextColor,
+              letterSpacing = 2.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier =
+                Modifier
+                  .align(Alignment.Center)
+                  .padding(horizontal = audioHeaderSize + 4.dp)
+                  .clickable(
+                    enabled = isCompactLandscape && audioFormatInfo != null,
+                  ) { onOpenSheet(Sheets.AudioProperties) },
+            )
+          }
 
           Row(
             modifier = Modifier.align(Alignment.CenterEnd),
@@ -2941,9 +2978,12 @@ fun AudioPlayerControls(
             centerContent = {
               Box(Modifier.height(28.dp).widthIn(max = 200.dp), contentAlignment = Alignment.Center) {
                 audioFormatInfo?.let { format ->
+                  val pillBg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                  val pillFg = MaterialTheme.colorScheme.onSecondaryContainer
+                  val codecBadge = format.codecBadge
                   Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    color = pillBg,
                     modifier =
                       Modifier.combinedClickable(
                         onClick = { showAudioFormatDetails = !showAudioFormatDetails },
@@ -2951,24 +2991,53 @@ fun AudioPlayerControls(
                         onLongClickLabel = stringResource(R.string.audio_information_title),
                       ),
                   ) {
-                    Text(
-                      text =
-                        when {
-                          showAudioFormatDetails -> format.details(qualityLabel)
-                          format.quality == AudioQuality.Unknown -> format.codecLabel
-                          else -> "${format.codecLabel} · $qualityLabel"
-                        },
-                      style =
-                        MaterialTheme.typography.labelSmall.copy(
-                          fontWeight = FontWeight.Bold,
-                          fontSize = 10.sp,
-                          letterSpacing = 0.8.sp,
-                        ),
-                      color = MaterialTheme.colorScheme.onSecondaryContainer,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
+                    if (!showAudioFormatDetails && codecBadge.asset != null) {
+                      Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                      ) {
+                        FormatBadge(
+                          badge = codecBadge,
+                          logoHeight = 14.dp,
+                          foreground = pillFg,
+                          darkBackground = MaterialTheme.colorScheme.secondaryContainer.luminance() < 0.45f,
+                        )
+                        if (format.quality != AudioQuality.Unknown) {
+                          Text(
+                            text = "· $qualityLabel",
+                            style =
+                              MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.8.sp,
+                              ),
+                            color = pillFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      }
+                    } else {
+                      Text(
+                        text =
+                          when {
+                            showAudioFormatDetails -> format.details(qualityLabel)
+                            format.quality == AudioQuality.Unknown -> format.codecLabel
+                            else -> "${format.codecLabel} · $qualityLabel"
+                          },
+                        style =
+                          MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.8.sp,
+                          ),
+                        color = pillFg,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
                   }
                 }
               }

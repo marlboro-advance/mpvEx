@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92.84 40">
+  <title>Plain text subtitles (TXT)</title>
+  <rect x="2" y="7" width="30" height="26" rx="5" fill="none" stroke="currentColor" stroke-width="3"/>
+  <path d="M8 16h18M8 24h12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3"/>
+  <path fill="currentColor" transform="translate(38 10.2)" d="M0 0L15.59 0L15.59 3.6L9.99 3.6L9.99 19.61L5.56 19.61L5.56 3.6L0 3.6L0 0ZM16.54 0L21.92 0L24.72 5.88C24.94 6.34 25.13 6.9 25.31 7.53L25.36 7.53C25.47 7.15 25.68 6.58 25.98 5.82L29.09 0L34.02 0L28.14 9.72L34.18 19.61L28.94 19.61L25.57 13.22C25.44 12.98 25.31 12.55 25.17 11.91L25.12 11.91C25.05 12.21 24.9 12.66 24.66 13.28L21.27 19.61L16.01 19.61L22.26 9.8L16.54 0ZM35.25 0L50.84 0L50.84 3.6L45.25 3.6L45.25 19.61L40.82 19.61L40.82 3.6L35.25 3.6L35.25 0Z"/>
+</svg>

@@ -38,16 +38,23 @@ data class AudioFormatInfo(
     get() =
       when {
         codecLabel == "DOLBY ATMOS" -> AudioFormatLogo.DolbyAtmos
-        codecLabel == "DOLBY DIGITAL" -> AudioFormatLogo.DolbyDigital
+        codecLabel == "DOLBY DIGITAL" ||
+          codecLabel == "DOLBY DIGITAL PLUS" ||
+          codecLabel == "DOLBY AC-4" -> AudioFormatLogo.DolbyDigital
         codecLabel.startsWith("DTS") -> AudioFormatLogo.Dts
         codecLabel == "MPEG-H" -> AudioFormatLogo.Mpegh
+        codecLabel == "MQA" -> AudioFormatLogo.Mqa
         quality == AudioQuality.Dsd -> AudioFormatLogo.Dsd
         quality == AudioQuality.HiRes -> AudioFormatLogo.HiRes
         quality == AudioQuality.Lossless && sampleRate == 44100 && sourceBitDepth == 16 -> AudioFormatLogo.Cd
         quality == AudioQuality.Lossless -> AudioFormatLogo.Lossless
         quality == AudioQuality.Lossy -> AudioFormatLogo.Lossy
+        codecLabel == "DOLBY TRUEHD" -> AudioFormatLogo.DolbyDigital
         else -> null
       }
+
+  internal val codecBadge: PlaybackFormatBadge
+    get() = audioCodecBadge(codecLabel)
 
   fun details(qualityLabel: String): String =
     buildList {
@@ -79,7 +86,7 @@ internal fun resolveAudioFormatInfo(
   val dsd = name.startsWith("dsd")
   val uncompressedPcm = name.startsWith("pcm_") && !name.contains("alaw") && !name.contains("mulaw")
   val lossless =
-    name in setOf("flac", "alac", "ape", "tta", "tak", "truehd", "mlp", "wmalossless") ||
+    name in setOf("flac", "alac", "ape", "tta", "tak", "truehd", "mlp", "wmalossless", "wavpack", "atrac3al") ||
       uncompressedPcm ||
       dtsMasterAudio
   val lossy =
@@ -102,11 +109,16 @@ internal fun resolveAudioFormatInfo(
         "amr_nb",
         "amr_wb",
         "speex",
+        "atrac1",
         "atrac3",
         "atrac3p",
         "gsm",
         "gsm_ms",
         "ilbc",
+        "mpc7",
+        "mpc8",
+        "mpegh",
+        "mpegh_3d_audio",
         "pcm_alaw",
         "pcm_mulaw",
       ) ||

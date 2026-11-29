@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -89,6 +90,11 @@ import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.mediainfo.MediaInfoActivity
 import app.gyrolet.mpvrx.ui.mediainfo.mediaInfoDetailContainerColor
+import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
+import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
+import app.gyrolet.mpvrx.ui.player.mimeTypeFormatBadge
+import app.gyrolet.mpvrx.ui.player.resolutionLabelBadge
+import app.gyrolet.mpvrx.ui.player.videoCodecBadge
 import app.gyrolet.mpvrx.ui.theme.AppConnectedControlShapeTokens
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
 import app.gyrolet.mpvrx.ui.theme.AppMotion
@@ -237,6 +243,15 @@ private fun SelectionInfoPage(
         }
       }
     }
+  val formatsLabel = stringResource(R.string.selection_info_formats)
+  val resolutionsLabel = stringResource(R.string.selection_info_resolutions)
+  val codecsLabel = stringResource(R.string.selection_info_codecs)
+  val breakdownBadges =
+    mapOf<String, (String) -> PlaybackFormatBadge?>(
+      formatsLabel to { mimeTypeFormatBadge(it)?.takeIf { b -> b.asset != null } },
+      resolutionsLabel to { resolutionLabelBadge(it)?.takeIf { b -> b.asset != null } },
+      codecsLabel to { videoCodecBadge(it)?.takeIf { b -> b.asset != null } },
+    )
   val metadataBreakdowns = mutableMapOf<String, List<Pair<String, Int>>>()
   val metadataRows =
     buildList<Pair<String, String>> {
@@ -262,16 +277,16 @@ private fun SelectionInfoPage(
                 ),
             )
           }
-          addBreakdown(stringResource(R.string.selection_info_formats), files) { it.mimeType }
+          addBreakdown(formatsLabel, files) { it.mimeType }
           val videoFiles = files.filterNot { it.isAudio }
           if (videoFiles.isNotEmpty()) {
-            addBreakdown(stringResource(R.string.selection_info_resolutions), videoFiles) {
+            addBreakdown(resolutionsLabel, videoFiles) {
               it.resolution
                 .substringBefore("@")
                 .takeUnless { value -> value == "--" }
                 .orEmpty()
             }
-            addBreakdown(stringResource(R.string.selection_info_codecs), videoFiles) { it.videoCodec }
+            addBreakdown(codecsLabel, videoFiles) { it.videoCodec }
             addBreakdown(stringResource(R.string.selection_info_frame_rates), videoFiles) {
               if (it.fps.isFinite() && it.fps > 0) {
                 String.format(configuration.locales[0], fpsFormat, it.fps)
@@ -605,7 +620,7 @@ private fun SelectionInfoPage(
                     item(key = "metadata") {
                       Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)) {
                         SelectionInfoHeading(stringResource(R.string.info))
-                        SelectionInfoProperties(metadataRows, showValue, metadataBreakdowns)
+                        SelectionInfoProperties(metadataRows, showValue, metadataBreakdowns, breakdownBadges)
                       }
                     }
                   }
@@ -941,6 +956,7 @@ private fun SelectionInfoProperties(
   rows: List<Pair<String, String>>,
   onValue: (String, String) -> Unit,
   breakdowns: Map<String, List<Pair<String, Int>>> = emptyMap(),
+  breakdownBadges: Map<String, (String) -> PlaybackFormatBadge?> = emptyMap(),
   header: (@Composable () -> Unit)? = null,
 ) {
   val leadingRows = if (header == null) 0 else 1
@@ -973,7 +989,7 @@ private fun SelectionInfoProperties(
               color = MaterialTheme.colorScheme.onSurface,
             )
           } else {
-            SelectionInfoBreakdown(counts)
+            SelectionInfoBreakdown(counts, badgeFor = breakdownBadges[label])
           }
         }
       }
@@ -982,12 +998,18 @@ private fun SelectionInfoProperties(
 }
 
 @Composable
-private fun SelectionInfoBreakdown(counts: List<Pair<String, Int>>) {
+private fun SelectionInfoBreakdown(
+  counts: List<Pair<String, Int>>,
+  badgeFor: ((String) -> PlaybackFormatBadge?)? = null,
+) {
+  val chipBg = mediaInfoDetailContainerColor()
+  val chipBgDark = chipBg.luminance() < 0.45f
   FlowRow(
     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
     counts.forEach { (name, count) ->
+      val badge = remember(name, badgeFor) { badgeFor?.invoke(name) }
       Row(
         horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
         verticalAlignment = Alignment.CenterVertically,
@@ -995,18 +1017,36 @@ private fun SelectionInfoBreakdown(counts: List<Pair<String, Int>>) {
         Surface(
           modifier = Modifier.weight(1f, fill = false),
           shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
-          color = mediaInfoDetailContainerColor(),
+          color = chipBg,
           contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-          Text(
-            name,
-            modifier =
-              Modifier.padding(
-                horizontal = MaterialTheme.spacing.small,
-                vertical = MaterialTheme.spacing.smaller,
-              ),
-            style = MaterialTheme.typography.bodyMedium,
-          )
+          if (badge?.asset != null) {
+            Box(
+              modifier =
+                Modifier.padding(
+                  horizontal = MaterialTheme.spacing.small,
+                  vertical = MaterialTheme.spacing.smaller,
+                ),
+              contentAlignment = Alignment.Center,
+            ) {
+              FormatBadge(
+                badge = badge,
+                logoHeight = 16.dp,
+                foreground = MaterialTheme.colorScheme.onSurface,
+                darkBackground = chipBgDark,
+              )
+            }
+          } else {
+            Text(
+              name,
+              modifier =
+                Modifier.padding(
+                  horizontal = MaterialTheme.spacing.small,
+                  vertical = MaterialTheme.spacing.smaller,
+                ),
+              style = MaterialTheme.typography.bodyMedium,
+            )
+          }
         }
         Surface(
           shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),

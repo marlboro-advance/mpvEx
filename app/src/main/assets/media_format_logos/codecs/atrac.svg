@@ -1,0 +1,28 @@
+<svg width="755.91" height="94.427" version="1.1" viewBox="0 0 755.91 94.427" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <clipPath id="clipPath104">
+   <path d="m-126.48 554.69h595.28v-841.89h-595.28z"/>
+  </clipPath>
+  <clipPath id="clipPath106">
+   <path d="m-126.48 554.69h595.28v-841.89h-595.28z"/>
+  </clipPath>
+  <clipPath id="clipPath108">
+   <path d="m-126.48 554.69h595.28v-841.89h-595.28z"/>
+  </clipPath>
+  <clipPath id="clipPath110">
+   <path d="m-126.48 554.69h595.28v-841.89h-595.28z"/>
+  </clipPath>
+  <clipPath id="clipPath112">
+   <path d="m-126.48 554.69h595.28v-841.89h-595.28z"/>
+  </clipPath>
+ </defs>
+ <g fill="currentColor" transform="translate(-6.5544e-5 -.00016279)">
+  <g transform="matrix(10 0 0 10 -1762.8 -5210.9)">
+   <path transform="matrix(1.3333 0 0 -1.3333 0 687.87)" d="m144.34 118.01-2.128 7.082h-3.535l-6.465-7.082h1.768l1.384 1.512h5.244l0.454-1.512zm-4.046 2.523h-4l3.011 3.303z" clip-path="url(#clipPath104)"/>
+   <path transform="matrix(1.3333 0 0 -1.3333 0 687.87)" d="m176.78 118.01-2.128 7.082h-3.534l-6.466-7.082h1.767l1.385 1.512h5.243l0.454-1.512zm-4.046 2.523h-4l3.011 3.303z" clip-path="url(#clipPath106)"/>
+   <path transform="matrix(1.3333 0 0 -1.3333 0 687.87)" d="m177.66 118.01 2.156 7.075h9.086l-0.309-1.011h-6.057l-1.534-5.052h6.051l-0.309-1.012z" clip-path="url(#clipPath108)"/>
+   <path transform="matrix(1.3333 0 0 -1.3333 0 687.87)" d="m149.36 118.01-3.022-1e-3 1.838 6.063h-3.95l0.316 1.012h10.656l-0.294-1.012h-3.697z" clip-path="url(#clipPath110)"/>
+   <path transform="matrix(1.3333 0 0 -1.3333 0 687.87)" d="m158.16 121.7 0.705 2.36h3.849l-0.728-2.352zm6.064-0.941 1.327 4.324h-9.321l-2.197-7.079h3l0.836 2.755h1.894l1.98-2.755h2.648l-1.979 2.755z" clip-path="url(#clipPath112)"/>
+  </g>
+ </g>
+</svg>
