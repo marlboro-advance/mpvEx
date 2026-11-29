@@ -573,7 +573,10 @@ object YtdlpManager {
     PlaybackSession.setOptionString("user-agent", ua)
 
     Log.d(TAG, "Setting ytdl-raw-options to: $rawOptions")
-    PlaybackSession.setOptionString("ytdl-raw-options", rawOptions)
+    // Cookies are an authentication prerequisite, not a user-facing playback preference.
+    // Apply them even when mpv.conf owns the yt-dlp option group, so importing cookies.txt
+    // always works and YouTube playback does not depend on that ownership setting.
+    PlaybackSession.setIntegrationOptionString("ytdl-raw-options", rawOptions)
     // mpv.conf is parsed during init and may replace script-opts. Refresh the bridge path
     // before web loads as well; mp.options observes script-opts changes on the live hook.
     applyMpvHookOptions(context)

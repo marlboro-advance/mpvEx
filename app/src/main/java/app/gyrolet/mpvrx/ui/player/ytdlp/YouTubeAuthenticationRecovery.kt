@@ -36,7 +36,6 @@ import app.gyrolet.mpvrx.presentation.components.AppAlertDialog
 import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton
 import app.gyrolet.mpvrx.ui.player.PlaybackPhase
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
-import app.gyrolet.mpvrx.ui.utils.currentMpvConfigOverrideOptions
 import app.gyrolet.mpvrx.utils.logging.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,10 +94,6 @@ internal fun YtdlpCookieControls(
   val scope = rememberCoroutineScope()
   val preferences = koinInject<YtdlPreferences>()
   val configuredFile by preferences.cookiesFile.collectAsState()
-  val rawOptions by preferences.customRawOptions.collectAsState()
-  val ownedOptions = currentMpvConfigOverrideOptions()
-  val cookiesOverridden =
-    "ytdl-raw-options" in ownedOptions || YtdlpCookies.hasCookieOptionOverride(rawOptions)
   var busy by remember { mutableStateOf(false) }
   var operationError by remember { mutableStateOf<String?>(null) }
 
@@ -148,16 +143,9 @@ internal fun YtdlpCookieControls(
         style = MaterialTheme.typography.labelMedium,
       )
     }
-    if (cookiesOverridden) {
-      Text(
-        stringResource(R.string.ytdlp_cookies_config_owned),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-      )
-    }
     Button(
       modifier = Modifier.fillMaxWidth(),
-      enabled = !busy && !cookiesOverridden,
+      enabled = !busy,
       onClick = {
         operationError = null
         try {

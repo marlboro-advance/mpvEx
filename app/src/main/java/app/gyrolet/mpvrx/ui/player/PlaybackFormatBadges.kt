@@ -453,10 +453,15 @@ internal fun hdrBadges(
 ): List<PlaybackFormatBadge> =
   buildList {
     val tag = hdrTag.orEmpty()
-    if (isDolbyVision || DOLBY_VISION_TAG.containsMatchIn(tag)) {
+    // A file has one base dynamic range. Resolve the most specific format first, then
+    // suppress every less specific tag so HDR10+ never also produces an HDR/HDR10 badge.
+    val hasDolbyVision = isDolbyVision || DOLBY_VISION_TAG.containsMatchIn(tag)
+    val hasHdr10Plus = isHdr10Plus || HDR10_PLUS_TAG.containsMatchIn(tag)
+    val hasHlg = transfer in HLG_TRANSFERS || HLG_TAG.containsMatchIn(tag)
+    if (hasDolbyVision) {
       add(PlaybackFormatBadge("Dolby Vision", "symbols/dolby-vision.svg"))
     }
-    if (isHdr10Plus || HDR10_PLUS_TAG.containsMatchIn(tag)) {
+    if (hasHdr10Plus) {
       add(
         PlaybackFormatBadge(
           HDR10_PLUS_LABEL,
@@ -467,7 +472,7 @@ internal fun hdrBadges(
         ),
       )
     }
-    if (transfer in HLG_TRANSFERS || HLG_TAG.containsMatchIn(tag)) {
+    if (hasHlg) {
       add(
         PlaybackFormatBadge(
           "HLG",
@@ -476,8 +481,7 @@ internal fun hdrBadges(
         ),
       )
     }
-    // Don't show a generic or inferred HDR10 badge in addition to a verified dynamic format.
-    if (isEmpty()) {
+    if (!hasDolbyVision && !hasHdr10Plus && !hasHlg) {
       when {
         SDR_TAG.containsMatchIn(tag) || transfer in SDR_TRANSFERS ->
           add(

@@ -906,16 +906,13 @@ internal object MediaInfoDetails {
         )
       }
       if (formatBadges.isNotEmpty()) {
-        val background = MaterialTheme.colorScheme.surfaceContainerLow
-        Surface(shape = MaterialTheme.shapes.large, color = background) {
-          MediaFormatBadges(
-            badges = formatBadges,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            background = background,
-            colorize = colorizeBadges,
-            rowSpacing = 8.dp,
-          )
-        }
+        MediaFormatBadges(
+          badges = formatBadges,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          background = MaterialTheme.colorScheme.surfaceContainerLow,
+          colorize = colorizeBadges,
+          rowSpacing = 8.dp,
+        )
       }
       if (heroChips.isNotEmpty()) {
         HeroChipRow(heroChips)

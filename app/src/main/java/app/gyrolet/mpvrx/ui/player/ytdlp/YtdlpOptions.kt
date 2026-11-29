@@ -103,7 +103,6 @@ object YtdlpOptionsBuilder {
     add(if (settings.writeAutoSubs) "write-auto-subs" else "no-write-auto-subs")
     settings.subtitleLanguages.ifBlank { "all" }.let { add("sub-langs", it) }
     settings.referer.ifNotBlank { add("referer", it) }
-    settings.cookiesFile.ifNotBlank { add("cookies", it) }
     settings.javascriptRuntime.ifNotBlank { add("js-runtimes", it) }
     settings.proxy.ifNotBlank { add("proxy", it) }
     settings.extractorArgs.ifNotBlank { add("extractor-args", it) }
@@ -118,8 +117,16 @@ object YtdlpOptionsBuilder {
     settings.sponsorBlockRemove.ifNotBlank { add("sponsorblock-remove", it) }
 
     parseRawOptions(settings.rawOptions).forEach { parsed ->
+      // Imported cookies always win over a stale --cookies/--no-cookies in custom options.
+      if (settings.cookiesFile.isNotBlank() &&
+        parsed.key.lowercase() in setOf("cookies", "no-cookies", "cookies-from-browser")
+      ) {
+        return@forEach
+      }
       add(parsed.key, parsed.value)
     }
+    // Applied last so an owned mpv.conf option cannot silently replace the managed cookie file.
+    settings.cookiesFile.ifNotBlank { add("cookies", it) }
 
     return rawOptions
       .map { (key, value) -> "$key=${escapeRawOptionValue(value.orEmpty())}" }

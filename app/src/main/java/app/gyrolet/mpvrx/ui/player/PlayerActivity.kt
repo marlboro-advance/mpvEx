@@ -4782,7 +4782,7 @@ class PlayerActivity :
   }
 
   override fun reloadCurrentYtdlSubtitles(): Boolean {
-    if (MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-raw-options")) return false
+    // Cookie import must retry YouTube even when mpv.conf owns the yt-dlp option group.
     return reloadCurrentYtdlPlayback()
   }
 

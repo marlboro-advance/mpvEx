@@ -3264,7 +3264,7 @@ class PlayerViewModel(
           .distinctUntilChanged()
           .drop(1)
           .collect {
-            if (mpvCoreReadyState.value && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-raw-options")) {
+            if (mpvCoreReadyState.value) {
               host?.reloadCurrentYtdlSubtitles()
             }
           }

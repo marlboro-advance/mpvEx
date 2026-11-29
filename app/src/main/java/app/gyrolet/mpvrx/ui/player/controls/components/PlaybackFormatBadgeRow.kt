@@ -49,7 +49,6 @@ import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
 import app.gyrolet.mpvrx.ui.player.observePlaybackFormatBadges
 import org.koin.compose.koinInject
 
-private val BadgeRailShape = RoundedCornerShape(12.dp)
 private val BrandBackingShape = RoundedCornerShape(5.dp)
 private const val UNIFORM_TEXT_SCALE = 0.72f
 
@@ -83,16 +82,15 @@ internal fun PlaybackFormatBadgeRow(
     } else {
       Color.Unspecified
     }
-  PlayerControlSurface(BadgeRailShape, modifier, baseColor = tvButtonBackground) {
-    MediaFormatBadges(
-      badges = badges,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-      foreground = foreground,
-      background = surfaceColor,
-      inkEdge = inkEdge,
-      colorize = colorizeBadges,
-    )
-  }
+  // Badges float over the player artwork; no plate is drawn behind the row.
+  MediaFormatBadges(
+    badges = badges,
+    modifier = modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+    foreground = foreground,
+    background = surfaceColor,
+    inkEdge = inkEdge,
+    colorize = colorizeBadges,
+  )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
