@@ -31,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,8 +43,10 @@ import app.marlboroadvance.mpvex.ui.browser.home.HomePosterScreen
 import app.marlboroadvance.mpvex.ui.browser.networkstreaming.NetworkStreamingScreen
 import app.marlboroadvance.mpvex.ui.browser.playlist.PlaylistScreen
 import app.marlboroadvance.mpvex.ui.browser.recentlyplayed.RecentlyPlayedScreen
-import app.marlboroadvance.mpvex.ui.browser.selection.SelectionManager
-import kotlinx.coroutines.delay
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -69,6 +70,52 @@ object MainScreen : Screen {
   fun getPermissionDeniedState(): Boolean = isPermissionDenied
   fun updateBottomBarVisibility(shouldShow: Boolean) { shouldHideNavigationBar = !shouldShow }
 
+  // Reactive shared state that can be updated by FileSystemBrowserScreen / selection handlers
+  private val _isInSelectionMode = MutableStateFlow(false)
+  val isInSelectionMode: StateFlow<Boolean> = _isInSelectionMode.asStateFlow()
+
+  private val _shouldHideNavigationBar = MutableStateFlow(false)
+  val shouldHideNavigationBar: StateFlow<Boolean> = _shouldHideNavigationBar.asStateFlow()
+
+  private val _sharedVideoSelectionManager = MutableStateFlow<Any?>(null)
+  val sharedVideoSelectionManager: StateFlow<Any?> = _sharedVideoSelectionManager.asStateFlow()
+
+  private val _isPermissionDenied = MutableStateFlow(false)
+
+  /**
+   * Update selection state and navigation bar visibility
+   * This method should be called whenever selection changes
+   */
+  fun updateSelectionState(
+    isInSelectionMode: Boolean,
+    isOnlyVideosSelected: Boolean,
+    selectionManager: Any?
+  ) {
+    _isInSelectionMode.value = isInSelectionMode
+    _sharedVideoSelectionManager.value = selectionManager
+    // Only hide navigation bar when videos are selected AND in selection mode
+    _shouldHideNavigationBar.value = isInSelectionMode && isOnlyVideosSelected
+  }
+
+  /**
+   * Update permission state to control FAB visibility
+   */
+  fun updatePermissionState(isDenied: Boolean) {
+    _isPermissionDenied.value = isDenied
+  }
+
+  /**
+   * Get current permission denied state
+   */
+  fun getPermissionDeniedState(): Boolean = _isPermissionDenied.value
+
+  /**
+   * Update bottom navigation bar visibility based on floating bottom bar state
+   */
+  fun updateBottomBarVisibility(shouldShow: Boolean) {
+    _shouldHideNavigationBar.value = !shouldShow
+  }
+
   @Composable
   @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
   override fun Content() {
@@ -86,6 +133,12 @@ object MainScreen : Screen {
         if (videoSelectionManager.value != currentManager) videoSelectionManager.value = currentManager
         delay(16)
       }
+
+    val hideNavigationBar by _shouldHideNavigationBar.collectAsState()
+
+    // Update persistent state whenever tab changes
+    LaunchedEffect(selectedTab) {
+      persistentSelectedTab = selectedTab
     }
 
     LaunchedEffect(selectedTab) { persistentSelectedTab = selectedTab }
@@ -97,6 +150,15 @@ object MainScreen : Screen {
           visible = !hideNavigationBar.value,
           enter = slideInVertically(animationSpec = tween(300), initialOffsetY = { it }),
           exit = slideOutVertically(animationSpec = tween(300), targetOffsetY = { it }),
+          visible = !hideNavigationBar,
+          enter = slideInVertically(
+            animationSpec = tween(durationMillis = 300),
+            initialOffsetY = { fullHeight -> fullHeight }
+          ),
+          exit = slideOutVertically(
+            animationSpec = tween(durationMillis = 300),
+            targetOffsetY = { fullHeight -> fullHeight }
+          )
         ) {
           NavigationBar(
             modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)),

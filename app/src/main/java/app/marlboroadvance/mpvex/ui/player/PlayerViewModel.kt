@@ -21,8 +21,6 @@ import app.marlboroadvance.mpvex.preferences.AudioPreferences
 import app.marlboroadvance.mpvex.preferences.GesturePreferences
 import app.marlboroadvance.mpvex.preferences.PlayerPreferences
 import app.marlboroadvance.mpvex.preferences.SubtitlesPreferences
-import app.marlboroadvance.mpvex.repository.wyzie.WyzieSearchRepository
-import app.marlboroadvance.mpvex.repository.wyzie.WyzieSubtitle
 import app.marlboroadvance.mpvex.utils.media.ChecksumUtils
 import app.marlboroadvance.mpvex.utils.media.MediaInfoParser
 import `is`.xyz.mpv.MPVLib
@@ -90,55 +88,10 @@ class PlayerViewModel(
   private val advancedPreferences: AdvancedPreferences by inject()
   private val json: Json by inject()
   private val playbackStateDao: app.marlboroadvance.mpvex.database.dao.PlaybackStateDao by inject()
-  private val wyzieRepository: WyzieSearchRepository by inject()
 
   // Playlist items for the playlist sheet
   private val _playlistItems = kotlinx.coroutines.flow.MutableStateFlow<List<app.marlboroadvance.mpvex.ui.player.controls.components.sheets.PlaylistItem>>(emptyList())
   val playlistItems: kotlinx.coroutines.flow.StateFlow<List<app.marlboroadvance.mpvex.ui.player.controls.components.sheets.PlaylistItem>> = _playlistItems.asStateFlow()
-
-  // Wyzie Search Results
-  private val _wyzieSearchResults = MutableStateFlow<List<WyzieSubtitle>>(emptyList())
-  val wyzieSearchResults: StateFlow<List<WyzieSubtitle>> = _wyzieSearchResults.asStateFlow()
-
-  private val _isDownloadingSub = MutableStateFlow(false)
-  val isDownloadingSub: StateFlow<Boolean> = _isDownloadingSub.asStateFlow()
-
-  private val _isSearchingSub = MutableStateFlow(false)
-  val isSearchingSub: StateFlow<Boolean> = _isSearchingSub.asStateFlow()
-
-  private val _isOnlineSectionExpanded = MutableStateFlow(true)
-  val isOnlineSectionExpanded: StateFlow<Boolean> = _isOnlineSectionExpanded.asStateFlow()
-
-  // Media Search / Autocomplete
-  private val _mediaSearchResults = MutableStateFlow<List<app.marlboroadvance.mpvex.repository.wyzie.WyzieTmdbResult>>(emptyList())
-  val mediaSearchResults: StateFlow<List<app.marlboroadvance.mpvex.repository.wyzie.WyzieTmdbResult>> = _mediaSearchResults.asStateFlow()
-
-  private val _isSearchingMedia = MutableStateFlow(false)
-  val isSearchingMedia: StateFlow<Boolean> = _isSearchingMedia.asStateFlow()
-
-  // TV Show Details
-  private val _selectedTvShow = MutableStateFlow<app.marlboroadvance.mpvex.repository.wyzie.WyzieTvShowDetails?>(null)
-  val selectedTvShow: StateFlow<app.marlboroadvance.mpvex.repository.wyzie.WyzieTvShowDetails?> = _selectedTvShow.asStateFlow()
-
-  private val _isFetchingTvDetails = MutableStateFlow(false)
-  val isFetchingTvDetails: StateFlow<Boolean> = _isFetchingTvDetails.asStateFlow()
-
-  // Season / Episode
-  private val _selectedSeason = MutableStateFlow<app.marlboroadvance.mpvex.repository.wyzie.WyzieSeason?>(null)
-  val selectedSeason: StateFlow<app.marlboroadvance.mpvex.repository.wyzie.WyzieSeason?> = _selectedSeason.asStateFlow()
-
-  private val _seasonEpisodes = MutableStateFlow<List<app.marlboroadvance.mpvex.repository.wyzie.WyzieEpisode>>(emptyList())
-  val seasonEpisodes: StateFlow<List<app.marlboroadvance.mpvex.repository.wyzie.WyzieEpisode>> = _seasonEpisodes.asStateFlow()
-
-  private val _isFetchingEpisodes = MutableStateFlow(false)
-  val isFetchingEpisodes: StateFlow<Boolean> = _isFetchingEpisodes.asStateFlow()
-
-  private val _selectedEpisode = MutableStateFlow<app.marlboroadvance.mpvex.repository.wyzie.WyzieEpisode?>(null)
-  val selectedEpisode: StateFlow<app.marlboroadvance.mpvex.repository.wyzie.WyzieEpisode?> = _selectedEpisode.asStateFlow()
-
-  fun toggleOnlineSection() {
-      _isOnlineSectionExpanded.value = !_isOnlineSectionExpanded.value
-  }
 
   // Cache for video metadata to avoid re-extracting — LruCache handles bounds + thread-safety
   private val metadataCache = object : android.util.LruCache<String, Pair<String, String>>(100) {}
@@ -171,7 +124,7 @@ class PlayerViewModel(
         if (time != null) {
           _precisePosition.value = time.toFloat()
         }
-        delay(16) // ~60fps updates
+        delay(42) // ~24fps updates
       }
     }
 
@@ -181,19 +134,11 @@ class PlayerViewModel(
         val dur = MPVLib.getPropertyDouble("duration")
         if (dur != null && dur > 0) {
             _preciseDuration.value = dur.toFloat()
-            
-            // --- AMBIENT FIX: Adapt shader to new file dimensions ---
-            ambientModeManager.resetAmbientMode()
-            viewModelScope.launch {
-                // Slight delay ensures MPV's video-params (w/h/crop) are fully populated
-                delay(250) 
-                ambientModeManager.updateAmbientStretch()
-            }
-            // --------------------------------------------------------
         }
       }
     }
   }
+
   val maxVolume = host.audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
 
   val subtitleTracks: StateFlow<List<TrackNode>> =
@@ -271,12 +216,12 @@ class PlayerViewModel(
   private val _videoZoom = MutableStateFlow(0f)
   val videoZoom: StateFlow<Float> = _videoZoom.asStateFlow()
 
-  // Video aspect ratio (not persisted, resets to Fit for each video)
-  private val _videoAspect = MutableStateFlow(VideoAspect.Fit)
+  // Video aspect ratio (now persisted via preferences)
+  private val _videoAspect = MutableStateFlow(playerPreferences.defaultVideoAspect.get())
   val videoAspect: StateFlow<VideoAspect> = _videoAspect.asStateFlow()
 
   // Current aspect ratio value (for custom ratios and tracking)
-  private val _currentAspectRatio = MutableStateFlow(-1.0)
+  private val _currentAspectRatio = MutableStateFlow(playerPreferences.defaultCustomAspectRatio.get())
   val currentAspectRatio: StateFlow<Double> = _currentAspectRatio.asStateFlow()
 
   // Timer
@@ -320,18 +265,6 @@ class PlayerViewModel(
   private val _isVerticalFlipped = MutableStateFlow(false)
   val isVerticalFlipped: StateFlow<Boolean> = _isVerticalFlipped.asStateFlow()
 
-  // ==================== Ambience Mode ======================================
-  // Ambient mode manager handles all ambient mode functionality
-  private val ambientModeManager = AmbientModeManager(
-    playerPreferences = playerPreferences,
-    cacheDir = host.context.cacheDir,
-    scope = viewModelScope,
-    onShowText = { text -> playerUpdate.value = PlayerUpdates.ShowText(text) }
-  )
-
-  // Expose ambient mode state through the manager
-  val isAmbientEnabled: StateFlow<Boolean> = ambientModeManager.isAmbientEnabled
-
   init {
     // Track selection is now handled by TrackSelector in PlayerActivity
     
@@ -367,224 +300,19 @@ class PlayerViewModel(
         Triple(duration, loopA, loopB)
       }.collect { (duration, loopA, loopB) ->
         val videoDuration = duration ?: 0
-        // Use precise seeking for videos shorter than 2 minutes, or if AB loop is active, or if preference is enabled
-        val isLoopActive = loopA != null || loopB != null
-        val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || videoDuration < 120 || isLoopActive
         
-        // Update hr-seek settings dynamically
-        MPVLib.setPropertyString("hr-seek", if (shouldUsePreciseSeeking) "yes" else "no")
-        MPVLib.setPropertyString("hr-seek-framedrop", if (shouldUsePreciseSeeking) "no" else "yes")
-      }
-    }
-    
-    
-    // Refresh custom buttons when Lua scripts are enabled/disabled or configuration changes
-    viewModelScope.launch {
-      combine(
-        advancedPreferences.enableLuaScripts.changes().drop(1),
-        playerPreferences.customButtons.changes().drop(1)
-      ) { _, _ -> }.collect {
-        setupCustomButtons()
-      }
-    }
-
-    setupCustomButtons()
-  }
-
-  // ==================== Custom Buttons ====================
-
-  data class CustomButtonState(
-    val id: String,
-    val label: String,
-    val isLeft: Boolean,
-  )
-
-  private val _customButtons = MutableStateFlow<List<CustomButtonState>>(emptyList())
-  val customButtons: StateFlow<List<CustomButtonState>> = _customButtons.asStateFlow()
-  private var customButtonsSetupJob: Job? = null
-  private val customButtonsLoadMutex = Mutex()
-  @Volatile
-  private var isMpvReadyForCustomButtons = false
-  @Volatile
-  private var customButtonsScriptPath: String? = null
-  private val customButtonsLoadedFlagProperty = "user-data/mpvex/custombuttons_loaded"
-
-  fun onMpvCoreInitialized() {
-    isMpvReadyForCustomButtons = true
-    reloadCustomButtonsScript("mpv_core_initialized")
-  }
-
-  private fun setupCustomButtons() {
-    customButtonsSetupJob?.cancel()
-    customButtonsSetupJob = viewModelScope.launch(Dispatchers.IO) {
-      try {
-        val buttons = mutableListOf<CustomButtonState>()
-        if (!advancedPreferences.enableLuaScripts.get()) {
-          _customButtons.value = buttons
-          customButtonsScriptPath = null
-          runCatching { MPVLib.setPropertyString(customButtonsLoadedFlagProperty, "0") }
-          return@launch
-        }
-
-        val scriptContent = buildString {
-          val jsonString = playerPreferences.customButtons.get()
-          if (jsonString.isNotBlank()) {
-            try {
-               // Try new slot-based format first
-               val slotsData = json.decodeFromString<app.marlboroadvance.mpvex.ui.preferences.CustomButtonSlots>(jsonString)
-               slotsData.slots.forEachIndexed { index, btn ->
-                 if (btn != null && btn.enabled) {   // skip disabled buttons
-                   val safeId = btn.id.replace("-", "_")
-                   val isLeft = index < 4 // Slots 0-3 are left, 4-7 are right
-                   processButton(btn.id, safeId, btn.title, btn.content, btn.longPressContent, btn.onStartup, isLeft, buttons)
-                 }
-               }
-            } catch (e: Exception) {
-               // Fallback to old format for backward compatibility
-               try {
-                 val customButtonsList = json.decodeFromString<List<app.marlboroadvance.mpvex.ui.preferences.CustomButton>>(jsonString)
-                 customButtonsList.forEachIndexed { index, btn ->
-                   val safeId = btn.id.replace("-", "_")
-                   val isLeft = index < 4 // First 4 are left buttons, rest are right
-                   processButton(btn.id, safeId, btn.title, btn.content, btn.longPressContent, btn.onStartup, isLeft, buttons)
-                 }
-               } catch (e2: Exception) {
-                 e2.printStackTrace()
-               }
-            }
-          }
-
-          if (buttons.isNotEmpty()) {
-            append("mp.set_property_native('$customButtonsLoadedFlagProperty', '1')\n")
-          }
-        }
-
-        _customButtons.value = buttons
-
-        if (scriptContent.isNotEmpty()) {
-          val scriptsDir = File(host.context.filesDir, "scripts")
-          if (!scriptsDir.exists()) scriptsDir.mkdirs()
+        // Only override hr-seek when duration is actually known and stable
+        if (videoDuration > 0) {
+          // Use precise seeking for videos shorter than 2 minutes, or if AB loop is active, or if preference is enabled
+          val isLoopActive = loopA != null || loopB != null
+          val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || videoDuration < 120 || isLoopActive
           
-          val file = File(scriptsDir, "custombuttons.lua")
-          file.writeText(scriptContent)
-          customButtonsScriptPath = file.absolutePath
-
-          if (isMpvReadyForCustomButtons) {
-            val loaded = loadCustomButtonsScript(file)
-            if (!loaded) {
-              android.util.Log.w("PlayerViewModel", "Failed to load custombuttons.lua")
-            }
-          } else {
-            android.util.Log.d("PlayerViewModel", "Deferring custombuttons.lua load until MPV is ready")
-          }
-        } else {
-          customButtonsScriptPath = null
-          runCatching { MPVLib.setPropertyString(customButtonsLoadedFlagProperty, "0") }
-        }
-      } catch (e: Exception) {
-        android.util.Log.e("PlayerViewModel", "Error setting up custom buttons", e)
-      }
-    }
-  }
-
-  private fun reloadCustomButtonsScript(reason: String) {
-    if (!isMpvReadyForCustomButtons) return
-
-    viewModelScope.launch(Dispatchers.IO) {
-      customButtonsLoadMutex.withLock {
-        if (!advancedPreferences.enableLuaScripts.get()) return@withLock
-
-        val scriptPath = customButtonsScriptPath
-        if (scriptPath.isNullOrBlank()) return@withLock
-        if (isCustomButtonsScriptLoaded()) return@withLock
-
-        val file = File(scriptPath)
-        if (!file.exists()) {
-          android.util.Log.w("PlayerViewModel", "custombuttons.lua missing during $reason, rebuilding")
-          setupCustomButtons()
-          return@withLock
-        }
-
-        val loaded = loadCustomButtonsScript(file)
-        if (!loaded) {
-          android.util.Log.w("PlayerViewModel", "custombuttons.lua load failed during $reason")
+          // Update hr-seek settings dynamically
+          MPVLib.setPropertyString("hr-seek", if (shouldUsePreciseSeeking) "yes" else "no")
+          MPVLib.setPropertyString("hr-seek-framedrop", if (shouldUsePreciseSeeking) "no" else "yes")
         }
       }
     }
-  }
-
-  private fun isCustomButtonsScriptLoaded(): Boolean =
-    runCatching { MPVLib.getPropertyString(customButtonsLoadedFlagProperty) == "1" }
-      .getOrDefault(false)
-
-  private fun loadCustomButtonsScript(file: File): Boolean {
-    runCatching { MPVLib.setPropertyString(customButtonsLoadedFlagProperty, "0") }
-
-    return runCatching {
-      MPVLib.command("load-script", file.absolutePath)
-      true
-    }.getOrElse {
-      android.util.Log.w("PlayerViewModel", "load-script failed: ${it.message}")
-      false
-    }
-  }
-
-  fun callCustomButton(id: String) {
-    val safeId = id.replace("-", "_")
-    MPVLib.command("script-message", "call_button_$safeId")
-  }
-  
-  fun callCustomButtonLongPress(id: String) {
-    val safeId = id.replace("-", "_")
-    MPVLib.command("script-message", "call_button_long_$safeId")
-  }
-
-  private fun StringBuilder.processButton(
-    originalId: String,
-    safeId: String,
-    label: String,
-    command: String,
-    longPressCommand: String,
-    onStartup: String,
-    isLeft: Boolean,
-    uiList: MutableList<CustomButtonState>
-  ) {
-    if (label.isNotBlank()) {
-      uiList.add(CustomButtonState(originalId, label, isLeft))
-      
-      // On Startup Code
-      if (onStartup.isNotBlank()) {
-          append(onStartup)
-          append("\n")
-      }
-
-      // Click Handler
-      if (command.isNotBlank()) {
-        append(
-          """
-          function button_${safeId}()
-              ${command}
-          end
-          mp.register_script_message('call_button_${safeId}', button_${safeId})
-          """.trimIndent()
-        )
-        append("\n")
-      }
-      
-      // Long Press Handler
-      if (longPressCommand.isNotBlank()) {
-        append(
-          """
-          function button_long_${safeId}()
-              ${longPressCommand}
-          end
-          mp.register_script_message('call_button_long_${safeId}', button_long_${safeId})
-          """.trimIndent()
-        )
-        append("\n")
-      }
-    }
-
   }
 
   // Cached values
@@ -765,14 +493,48 @@ class PlayerViewModel(
       // Scan for previously downloaded/added subtitles
       scanLocalSubtitles(mediaTitle)
 
-      // --- ADDED: Reset visual states for the new file for Ambient Mode Function by @Chinna95P ---
+      // 1. Reset Aspect Ratio to saved preference
+      val savedAspect = playerPreferences.defaultVideoAspect.get()
+      val savedCustomRatio = playerPreferences.defaultCustomAspectRatio.get()
       
-      // 1. Reset Aspect Ratio UI state and MPV properties to "Fit"
-      _videoAspect.value = VideoAspect.Fit
-      _currentAspectRatio.value = -1.0
-      runCatching {
-        MPVLib.setPropertyDouble("panscan", 0.0)
-        MPVLib.setPropertyDouble("video-aspect-override", -1.0)
+      if (savedCustomRatio > 0) {
+        // Apply saved custom aspect ratio
+        _currentAspectRatio.value = savedCustomRatio
+        runCatching {
+          MPVLib.setPropertyDouble("panscan", 0.0)
+          MPVLib.setPropertyDouble("video-aspect-override", savedCustomRatio)
+        }
+      } else {
+        // Apply saved standard aspect mode (Fit, Crop, or Stretch)
+        _videoAspect.value = savedAspect
+        _currentAspectRatio.value = -1.0
+        runCatching {
+          when (savedAspect) {
+            VideoAspect.Fit -> {
+              MPVLib.setPropertyDouble("panscan", 0.0)
+              MPVLib.setPropertyDouble("video-aspect-override", -1.0)
+            }
+            VideoAspect.Crop -> {
+              MPVLib.setPropertyDouble("video-aspect-override", -1.0)
+              MPVLib.setPropertyDouble("panscan", 1.0)
+            }
+            VideoAspect.Stretch -> {
+              @Suppress("DEPRECATION")
+              val dm = DisplayMetrics()
+              @Suppress("DEPRECATION")
+              host.hostWindowManager.defaultDisplay.getRealMetrics(dm)
+              val rotate = MPVLib.getPropertyInt("video-params/rotate") ?: 0
+              val isVideoRotated = (rotate % 180 == 90)
+              val screenRatio = if (isVideoRotated) {
+                dm.heightPixels.toDouble() / dm.widthPixels.toDouble()
+              } else {
+                dm.widthPixels.toDouble() / dm.heightPixels.toDouble()
+              }
+              MPVLib.setPropertyDouble("video-aspect-override", screenRatio)
+              MPVLib.setPropertyDouble("panscan", 0.0)
+            }
+          }
+        }
       }
 
       // 2. Reset Video Zoom
@@ -795,167 +557,113 @@ class PlayerViewModel(
   }
 
 
+  fun getPrimarySubtitleId(): Int =
+    MPVLib.getPropertyString("sid")?.toIntOrNull() ?: 0
+
+  fun getSecondarySubtitleId(): Int =
+    MPVLib.getPropertyString("secondary-sid")?.toIntOrNull() ?: 0
+
   fun removeSubtitle(id: Int) {
     viewModelScope.launch(Dispatchers.IO) {
+      val primarySid = getPrimarySubtitleId()
+      val secondarySid = getSecondarySubtitleId()
+
+      // If removing the primary subtitle while a secondary subtitle is active,
+      // promote secondary to primary so the remaining subtitle stays at the bottom.
+      // Must clear secondary-sid FIRST so mpv does not reject assigning that track to sid.
+      if (id == primarySid) {
+        if (secondarySid > 0 && secondarySid != id) {
+          MPVLib.setPropertyString("secondary-sid", "no")
+          MPVLib.setPropertyInt("sid", secondarySid)
+        } else {
+          MPVLib.setPropertyString("sid", "no")
+        }
+      } else if (id == secondarySid) {
+        MPVLib.setPropertyString("secondary-sid", "no")
+      }
+
       // Find the subtitle track info before removing
       val tracks = subtitleTracks.value
       val trackToRemove = tracks.firstOrNull { it.id == id }
-      
-      // If it's external, physically delete the file if we can find its URI
+
+      // Removing an external subtitle only detaches it from the player and stops
+      // tracking it. It must NOT delete the underlying file from disk: external
+      // subtitles are user-provided (e.g. downloaded with another app), so
+      // deleting them would cause unexpected data loss.
       if (trackToRemove?.external == true && trackToRemove.externalFilename != null) {
         val mpvPath = trackToRemove.externalFilename
         val originalUriString = mpvPathToUriMap[mpvPath] ?: mpvPath
-        val uri = Uri.parse(originalUriString)
-        
-        val deleted = wyzieRepository.deleteSubtitleFile(uri)
-        
-        if (deleted) {
-          _externalSubtitles.remove(originalUriString)
-          mpvPathToUriMap.remove(mpvPath)
-          withContext(Dispatchers.Main) {
-            showToast("Subtitle deleted")
-          }
-        }
+        _externalSubtitles.remove(originalUriString)
+        mpvPathToUriMap.remove(mpvPath)
       }
-      
-        MPVLib.command("sub-remove", id.toString())
+
+      MPVLib.command("sub-remove", id.toString())
     }
   }
-
-  // --- Media Search and Series Management ---
-
-  private var mediaSearchJob: Job? = null
-
-  fun searchMedia(query: String) {
-    mediaSearchJob?.cancel()
-    if (query.isBlank()) {
-      _mediaSearchResults.value = emptyList()
-      return
-    }
-
-    mediaSearchJob = viewModelScope.launch {
-      delay(300) // Debounce
-      _isSearchingMedia.value = true
-      wyzieRepository.searchMedia(query)
-        .onSuccess { results ->
-          _mediaSearchResults.value = results
-        }
-        .onFailure {
-          // Silent failure for autocomplete, or optionally show toast(if someone is reading this if u need u can impelmen this in future )
-        }
-      _isSearchingMedia.value = false
-    }
-  }
-
-  fun selectMedia(result: app.marlboroadvance.mpvex.repository.wyzie.WyzieTmdbResult) {
-    _mediaSearchResults.value = emptyList() // Clear results after selection
-    _wyzieSearchResults.value = emptyList() // Clear old subtitle results
-    
-    if (result.mediaType == "tv") {
-      fetchTvShowDetails(result.id)
-    } else {
-      // For movies, just search subtitles directly with the TMDB ID
-      searchSubtitles(result.title)
-      // Ideally we should pass the TMDB ID to searchSubtitles too if the API supports it
-    }
-  }
-
-  private fun fetchTvShowDetails(id: Int) {
-    viewModelScope.launch {
-      _isFetchingTvDetails.value = true
-      wyzieRepository.getTvShowDetails(id)
-        .onSuccess { details ->
-          val validSeasons = details.seasons.filter { it.season_number > 0 }.sortedBy { it.season_number }
-          _selectedTvShow.value = details.copy(seasons = validSeasons)
-          _selectedSeason.value = null
-          _seasonEpisodes.value = emptyList()
-        }
-        .onFailure {
-          showToast("Failed to load series details: ${it.message}")
-        }
-      _isFetchingTvDetails.value = false
-    }
-  }
-
-  fun selectSeason(season: app.marlboroadvance.mpvex.repository.wyzie.WyzieSeason) {
-    val tvShowId = _selectedTvShow.value?.id ?: return
-    _selectedSeason.value = season
-    
-    viewModelScope.launch {
-      _isFetchingEpisodes.value = true
-      wyzieRepository.getSeasonEpisodes(tvShowId, season.season_number)
-        .onSuccess { episodes ->
-          val validEpisodes = episodes.filter { it.episode_number > 0 }.sortedBy { it.episode_number }
-          _seasonEpisodes.value = validEpisodes
-          _selectedEpisode.value = null
-        }
-        .onFailure {
-          showToast("Failed to load episodes: ${it.message}")
-        }
-      _isFetchingEpisodes.value = false
-    }
-  }
-
-  fun selectEpisode(episode: app.marlboroadvance.mpvex.repository.wyzie.WyzieEpisode) {
-    _selectedEpisode.value = episode
-    val tvShowName = _selectedTvShow.value?.name ?: currentMediaTitle
-    searchSubtitles(tvShowName, episode.season_number, episode.episode_number)
-  }
-
-  fun clearMediaSelection() {
-    _selectedTvShow.value = null
-    _selectedSeason.value = null
-    _seasonEpisodes.value = emptyList()
-    _selectedEpisode.value = null
-    _mediaSearchResults.value = emptyList()
-  }
-
-  // --- Subtitle Search ---
-  fun searchSubtitles(query: String, season: Int? = null, episode: Int? = null, year: String? = null) {
-     viewModelScope.launch {
-         _isSearchingSub.value = true
-         wyzieRepository.search(query, season, episode, year)
-             .onSuccess { results ->
-                 _wyzieSearchResults.value = results
-             }
-             .onFailure {
-                 showToast("Search failed: ${it.message}")
-             }
-         _isSearchingSub.value = false
-     }
-  }
-
-  fun downloadSubtitle(subtitle: WyzieSubtitle) {
-      viewModelScope.launch {
-          _isDownloadingSub.value = true
-          wyzieRepository.download(subtitle, currentMediaTitle)
-              .onSuccess { uri ->
-                  addSubtitle(uri)
-              }
-              .onFailure {
-                  showToast("Download failed: ${it.message}")
-              }
-          _isDownloadingSub.value = false
-      }
-  }
-
 
   fun toggleSubtitle(id: Int) {
-    val primarySid = MPVLib.getPropertyInt("sid") ?: 0
-    val secondarySid = MPVLib.getPropertyInt("secondary-sid") ?: 0
+    val primarySid = getPrimarySubtitleId()
+    val secondarySid = getSecondarySubtitleId()
 
     when {
-      id == primarySid -> MPVLib.setPropertyString("sid", "no")
-      id == secondarySid -> MPVLib.setPropertyString("secondary-sid", "no")
-      primarySid <= 0 -> MPVLib.setPropertyInt("sid", id)
-      secondarySid <= 0 -> MPVLib.setPropertyInt("secondary-sid", id)
-      else -> MPVLib.setPropertyInt("sid", id)
+      id == primarySid -> {
+        // User disabled the primary subtitle while a secondary subtitle is active:
+        // Promote secondary to primary so the single remaining subtitle is positioned at the bottom.
+        // MUST clear secondary-sid FIRST so mpv does not reject assigning it to sid.
+        if (secondarySid > 0 && secondarySid != id) {
+          MPVLib.setPropertyString("secondary-sid", "no")
+          MPVLib.setPropertyInt("sid", secondarySid)
+        } else {
+          MPVLib.setPropertyString("sid", "no")
+        }
+      }
+      id == secondarySid -> {
+        // User disabled the secondary subtitle (top). Primary stays at bottom.
+        MPVLib.setPropertyString("secondary-sid", "no")
+      }
+      primarySid <= 0 -> {
+        if (secondarySid > 0) {
+          if (secondarySid == id) {
+            MPVLib.setPropertyString("secondary-sid", "no")
+            MPVLib.setPropertyInt("sid", id)
+          } else {
+            val prevSecondary = secondarySid
+            MPVLib.setPropertyString("secondary-sid", "no")
+            MPVLib.setPropertyInt("sid", prevSecondary)
+            MPVLib.setPropertyInt("secondary-sid", id)
+          }
+        } else {
+          MPVLib.setPropertyInt("sid", id)
+        }
+      }
+      secondarySid <= 0 -> {
+        if (primarySid != id) {
+          MPVLib.setPropertyInt("secondary-sid", id)
+        }
+      }
+      else -> {
+        // Both slots occupied; replace primary subtitle
+        MPVLib.setPropertyInt("sid", id)
+      }
+    }
+  }
+
+  /**
+   * Ensures that if only one subtitle track is active, it is always the primary
+   * subtitle (`sid`), which is positioned at the bottom of the screen.
+   */
+  fun normalizeSubtitles() {
+    val primarySid = getPrimarySubtitleId()
+    val secondarySid = getSecondarySubtitleId()
+    if (primarySid <= 0 && secondarySid > 0) {
+      MPVLib.setPropertyString("secondary-sid", "no")
+      MPVLib.setPropertyInt("sid", secondarySid)
     }
   }
 
   fun isSubtitleSelected(id: Int): Boolean {
-    val primarySid = MPVLib.getPropertyInt("sid") ?: 0
-    val secondarySid = MPVLib.getPropertyInt("secondary-sid") ?: 0
+    val primarySid = getPrimarySubtitleId()
+    val secondarySid = getSecondarySubtitleId()
     return (id == primarySid && primarySid > 0) || (id == secondarySid && secondarySid > 0)
   }
 
@@ -1282,9 +990,11 @@ class PlayerViewModel(
       }
     }
 
-    // Update the state
+    // Update the state and persist to preferences
     _videoAspect.value = aspect
     _currentAspectRatio.value = -1.0 // Reset custom ratio when using standard modes
+    playerPreferences.defaultVideoAspect.set(aspect)
+    playerPreferences.defaultCustomAspectRatio.set(-1.0)
 
     // Notify the UI
     if (showUpdate) {
@@ -1296,6 +1006,7 @@ class PlayerViewModel(
     MPVLib.setPropertyDouble("panscan", 0.0)
     MPVLib.setPropertyDouble("video-aspect-override", ratio)
     _currentAspectRatio.value = ratio
+    playerPreferences.defaultCustomAspectRatio.set(ratio)
     playerUpdate.value = PlayerUpdates.AspectRatio
   }
 
@@ -1316,87 +1027,6 @@ class PlayerViewModel(
           ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
       }
-  }
-
-  // ==================== Lua Invocation Handling ====================
-
-  fun handleLuaInvocation(
-    property: String,
-    value: String,
-  ) {
-    val data = value.removeSurrounding("\"").ifEmpty { return }
-
-    when (property.substringAfterLast("/")) {
-      "show_text" -> playerUpdate.value = PlayerUpdates.ShowText(data)
-      "toggle_ui" -> handleToggleUI(data)
-      "show_panel" -> handleShowPanel(data)
-      "seek_to_with_text" -> {
-        val (seekValue, text) = data.split("|", limit = 2)
-        seekToWithText(seekValue.toInt(), text)
-      }
-      "seek_by_with_text" -> {
-        val (seekValue, text) = data.split("|", limit = 2)
-        seekByWithText(seekValue.toInt(), text)
-      }
-      "seek_by" -> seekByWithText(data.toInt(), null)
-      "seek_to" -> seekToWithText(data.toInt(), null)
-      "software_keyboard" -> handleSoftwareKeyboard(data)
-    }
-
-    MPVLib.setPropertyString(property, "")
-  }
-
-  private fun handleToggleUI(data: String) {
-    when (data) {
-      "show" -> showControls()
-      "toggle" -> if (controlsShown.value) hideControls() else showControls()
-      "hide" -> {
-        sheetShown.value = Sheets.None
-        panelShown.value = Panels.None
-        hideControls()
-      }
-    }
-  }
-
-  private fun handleShowPanel(data: String) {
-    when (data) {
-      "frame_navigation" -> {
-        sheetShown.value = Sheets.FrameNavigation
-      }
-      else -> {
-        panelShown.value =
-          when (data) {
-            "subtitle_settings" -> Panels.SubtitleSettings
-            "subtitle_delay" -> Panels.SubtitleDelay
-            "audio_delay" -> Panels.AudioDelay
-            "video_filters" -> Panels.VideoFilters
-            else -> Panels.None
-          }
-      }
-    }
-  }
-
-  private fun handleSoftwareKeyboard(data: String) {
-    when (data) {
-      "show" -> forceShowSoftwareKeyboard()
-      "hide" -> forceHideSoftwareKeyboard()
-      "toggle" ->
-        if (!inputMethodManager.isActive) {
-          forceShowSoftwareKeyboard()
-        } else {
-          forceHideSoftwareKeyboard()
-        }
-    }
-  }
-
-  @Suppress("DEPRECATION")
-  private fun forceShowSoftwareKeyboard() {
-    inputMethodManager.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
-  }
-
-  @Suppress("DEPRECATION")
-  private fun forceHideSoftwareKeyboard() {
-    inputMethodManager.toggleSoftInput(InputMethodManager.SHOW_IMPLICIT, 0)
   }
 
   // ==================== Gesture Handling ====================
@@ -2152,18 +1782,6 @@ class PlayerViewModel(
     playerUpdate.value = PlayerUpdates.ShowText(if (newState) "V-Flip On" else "V-Flip Off")
   }
 
-  // ==================== Ambient Mode Integration ====================
-
-  fun toggleAmbientMode() = ambientModeManager.toggleAmbientMode()
-
-  fun onOrientationChanged(isPortrait: Boolean) = ambientModeManager.onOrientationChanged(isPortrait)
-
-  fun resetAmbientMode() = ambientModeManager.resetAmbientMode()
-
-  fun restartAmbientIfActive() = ambientModeManager.restartAmbientIfActive()
-
-  fun updateAmbientStretch() = ambientModeManager.updateAmbientStretch()
-
   // ==================== Utility ====================
 
   fun showToast(message: String) {
@@ -2172,7 +1790,6 @@ class PlayerViewModel(
 
   override fun onCleared() {
     super.onCleared()
-    ambientModeManager.cleanup()
   }
 }
 
