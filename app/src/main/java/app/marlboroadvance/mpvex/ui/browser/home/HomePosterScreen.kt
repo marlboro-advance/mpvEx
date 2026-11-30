@@ -177,9 +177,11 @@ private fun ShelfHeading(title: String) {
 @Composable
 private fun PosterShelf(items: List<HomeVideo>, onVideoClick: (HomeVideo) -> Unit) {
   Row(
-    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    modifier = Modifier
+      .fillMaxWidth()
+      .horizontalScroll(rememberScrollState())
+      .padding(horizontal = 18.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
-    contentPadding = PaddingValues(horizontal = 18.dp),
   ) {
     items.forEach { item ->
       Column(modifier = Modifier.width(132.dp).clickable { onVideoClick(item) }) {

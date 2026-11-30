@@ -1,6 +1,5 @@
 package app.marlboroadvance.mpvex.ui.preferences
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,11 +133,17 @@ object SettingsSearchScreen : Screen {
             }
           }
           else -> LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(searchResults, key = { index, preference -> "${preference.titleRes}_${preference.category}_${preference.screen}_$index".hashCode() }) { _, preference ->
-              SearchResultItem(preference) {
-                keyboardController?.hide()
-                backstack.add(preference.screen)
-              }
+            itemsIndexed(
+              searchResults,
+              key = { index, preference -> "${preference.titleRes}_${preference.category}_${preference.screen}_$index".hashCode() },
+            ) { _, preference ->
+              SearchResultItem(
+                preference = preference,
+                onClick = {
+                  keyboardController?.hide()
+                  backstack.add(preference.screen)
+                },
+              )
             }
           }
         }
