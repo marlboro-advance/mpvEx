@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -52,7 +53,7 @@ object PreferencesScreen : Screen {
     Scaffold(
       topBar = {
         TopAppBar(
-          title = { 
+          title = {
             Text(
               text = stringResource(R.string.pref_preferences),
               style = MaterialTheme.typography.headlineSmall,
@@ -62,296 +63,78 @@ object PreferencesScreen : Screen {
           },
           navigationIcon = {
             IconButton(onClick = backstack::removeLastOrNull) {
-              Icon(
-                Icons.AutoMirrored.Outlined.ArrowBack, 
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-              )
+              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
             }
           },
         )
       },
     ) { padding ->
       ProvidePreferenceLocals {
-        LazyColumn(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .padding(padding),
-        ) {
-          // Search bar - full width, prominent placement
+        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
           item {
             Surface(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 .clickable { backstack.add(SettingsSearchScreen) },
               shape = RoundedCornerShape(28.dp),
               color = MaterialTheme.colorScheme.surfaceContainerHigh,
               tonalElevation = 2.dp,
             ) {
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.Search,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.outline,
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                  text = stringResource(R.string.settings_search_hint),
-                  style = MaterialTheme.typography.bodyLarge,
-                  color = MaterialTheme.colorScheme.outline,
-                )
+              Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.settings_search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline)
               }
             }
           }
-          
-          // UI & Appearance Section
+          item { PreferenceSectionHeader(title = "UI & Appearance") }
           item {
-            PreferenceSectionHeader(title = "UI & Appearance")
+            PreferenceCard {
+              Preference(title = { Text(stringResource(R.string.pref_appearance_title)) }, summary = { Text(stringResource(R.string.pref_appearance_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(AppearancePreferencesScreen) })
+              PreferenceDivider()
+              Preference(title = { Text(stringResource(R.string.pref_layout_title)) }, summary = { Text(stringResource(R.string.pref_layout_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.AutoMirrored.Outlined.ViewQuilt, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(PlayerControlsPreferencesScreen) })
+            }
           }
-          
+          item { PreferenceSectionHeader(title = "Connections") }
           item {
             PreferenceCard {
               Preference(
-                title = { Text(text = stringResource(id = R.string.pref_appearance_title)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Palette, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(AppearancePreferencesScreen) },
-              )
-              
-              PreferenceDivider()
-              
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_layout_title)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_layout_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.AutoMirrored.Outlined.ViewQuilt, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(PlayerControlsPreferencesScreen) },
+                title = { Text("Connections") },
+                summary = { Text("TMDB metadata and artwork providers", color = MaterialTheme.colorScheme.outline) },
+                icon = { Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                onClick = { backstack.add(ConnectionsScreen) },
               )
             }
           }
-          
-          // Playback & Controls Section
-          item {
-            PreferenceSectionHeader(title = "Playback & Controls")
-          }
-          
+          item { PreferenceSectionHeader(title = "Playback & Controls") }
           item {
             PreferenceCard {
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_player)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_player_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.PlayCircle, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(PlayerPreferencesScreen) },
-              )
-              
+              Preference(title = { Text(stringResource(R.string.pref_player)) }, summary = { Text(stringResource(R.string.pref_player_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(PlayerPreferencesScreen) })
               PreferenceDivider()
-              
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_gesture)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_gesture_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Gesture, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(GesturePreferencesScreen) },
-              )
+              Preference(title = { Text(stringResource(R.string.pref_gesture)) }, summary = { Text(stringResource(R.string.pref_gesture_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Gesture, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(GesturePreferencesScreen) })
             }
           }
-          
-          // File Management Section
-          item {
-            PreferenceSectionHeader(title = "File Management")
-          }
-          
+          item { PreferenceSectionHeader(title = "File Management") }
           item {
             PreferenceCard {
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_folders_title)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_folders_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Folder, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(FoldersPreferencesScreen) },
-              )
+              Preference(title = { Text(stringResource(R.string.pref_folders_title)) }, summary = { Text(stringResource(R.string.pref_folders_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(FoldersPreferencesScreen) })
             }
           }
-          
-          // Media Settings Section
-          item {
-            PreferenceSectionHeader(title = "Media Settings")
-          }
-          
+          item { PreferenceSectionHeader(title = "Media Settings") }
           item {
             PreferenceCard {
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_decoder)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_decoder_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Memory, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(DecoderPreferencesScreen) },
-              )
-              
+              Preference(title = { Text(stringResource(R.string.pref_decoder)) }, summary = { Text(stringResource(R.string.pref_decoder_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Memory, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(DecoderPreferencesScreen) })
               PreferenceDivider()
-              
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_subtitles)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_subtitles_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Subtitles, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(SubtitlesPreferencesScreen) },
-              )
-              
+              Preference(title = { Text(stringResource(R.string.pref_subtitles)) }, summary = { Text(stringResource(R.string.pref_subtitles_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Subtitles, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(SubtitlesPreferencesScreen) })
               PreferenceDivider()
-              
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_audio)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_audio_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Audiotrack, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(AudioPreferencesScreen) },
-              )
+              Preference(title = { Text(stringResource(R.string.pref_audio)) }, summary = { Text(stringResource(R.string.pref_audio_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Audiotrack, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(AudioPreferencesScreen) })
             }
           }
-          
-          // Advanced & About Section
-          item {
-            PreferenceSectionHeader(title = "Advanced & About")
-          }
-          
+          item { PreferenceSectionHeader(title = "Advanced & About") }
           item {
             PreferenceCard {
-              Preference(
-
-                title = { Text(text = stringResource(R.string.pref_advanced)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_advanced_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Code, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(AdvancedPreferencesScreen) },
-              )
-              
+              Preference(title = { Text(stringResource(R.string.pref_advanced)) }, summary = { Text(stringResource(R.string.pref_advanced_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Code, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(AdvancedPreferencesScreen) })
               PreferenceDivider()
-              
-              Preference(
-
-                title = { Text(text = stringResource(id = R.string.pref_about_title)) },
-                summary = { 
-                  Text(
-                    text = stringResource(id = R.string.pref_about_summary),
-                    color = MaterialTheme.colorScheme.outline
-                  ) 
-                },
-                icon = { 
-                  Icon(
-                    Icons.Outlined.Info, 
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                  ) 
-                },
-                onClick = { backstack.add(AboutScreen) },
-              )
+              Preference(title = { Text(stringResource(R.string.pref_about_title)) }, summary = { Text(stringResource(R.string.pref_about_summary), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { backstack.add(AboutScreen) })
             }
           }
         }
