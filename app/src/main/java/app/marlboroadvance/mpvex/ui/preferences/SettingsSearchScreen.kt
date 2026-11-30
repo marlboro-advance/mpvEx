@@ -1,8 +1,6 @@
 package app.marlboroadvance.mpvex.ui.preferences
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,15 +65,28 @@ object SettingsSearchScreen : Screen {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    val searchResults by remember(searchQuery) {
-      derivedStateOf { SearchablePreferences.search(searchQuery) { resId -> context.getString(resId) } }
+    val searchResults = remember(searchQuery) {
+      SearchablePreferences.search(searchQuery) { resId -> context.getString(resId) }
     }
+
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
     Scaffold(
       topBar = {
         TopAppBar(
-          title = { Text(stringResource(R.string.settings_search_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary) },
-          navigationIcon = { IconButton(onClick = backstack::removeLastOrNull) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) } },
+          title = {
+            Text(
+              stringResource(R.string.settings_search_title),
+              style = MaterialTheme.typography.headlineSmall,
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          },
+          navigationIcon = {
+            IconButton(onClick = backstack::removeLastOrNull) {
+              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+            }
+          },
         )
       },
     ) { padding ->
@@ -88,35 +98,47 @@ object SettingsSearchScreen : Screen {
           placeholder = { Text(stringResource(R.string.settings_search_hint), color = MaterialTheme.colorScheme.outline) },
           leadingIcon = { Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.outline) },
           trailingIcon = {
-            AnimatedVisibility(searchQuery.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
-              IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Outlined.Clear, "Clear", tint = MaterialTheme.colorScheme.outline) }
+            if (searchQuery.isNotEmpty()) {
+              IconButton(onClick = { searchQuery = "" }) {
+                Icon(Icons.Outlined.Clear, "Clear", tint = MaterialTheme.colorScheme.outline)
+              }
             }
           },
           singleLine = true,
           shape = RoundedCornerShape(28.dp),
-          colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = .5f), focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          ),
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
           keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
         )
+
         Spacer(Modifier.height(8.dp))
+
         when {
           searchQuery.isBlank() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Icon(Icons.Outlined.Search, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline.copy(alpha = .5f))
+              Icon(Icons.Outlined.Search, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
               Spacer(Modifier.height(16.dp))
               Text(stringResource(R.string.settings_search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline)
             }
           }
           searchResults.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Icon(Icons.Outlined.Settings, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline.copy(alpha = .5f))
+              Icon(Icons.Outlined.Settings, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
               Spacer(Modifier.height(16.dp))
               Text(stringResource(R.string.settings_search_no_results), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline)
             }
           }
           else -> LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(searchResults, key = { index, pref -> "${pref.titleRes}_${pref.category}_${pref.screen}_$index".hashCode() }) { _, preference ->
-              SearchResultItem(preference) { keyboardController?.hide(); backstack.add(preference.screen) }
+            itemsIndexed(searchResults, key = { index, preference -> "${preference.titleRes}_${preference.category}_${preference.screen}_$index".hashCode() }) { _, preference ->
+              SearchResultItem(preference) {
+                keyboardController?.hide()
+                backstack.add(preference.screen)
+              }
             }
           }
         }
@@ -129,14 +151,20 @@ object SettingsSearchScreen : Screen {
 private fun SearchResultItem(preference: SearchablePreference, onClick: () -> Unit, modifier: Modifier = Modifier) {
   val titleText = preference.titleRes?.let { stringResource(it) } ?: preference.title.orEmpty()
   val summaryText = preference.summaryRes?.let { stringResource(it) } ?: preference.summary
-  Surface(Modifier.fillMaxWidth().clickable(onClick = onClick).then(modifier), color = MaterialTheme.colorScheme.surface) {
+
+  Surface(
+    modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
+    color = MaterialTheme.colorScheme.surface,
+  ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
       Icon(Icons.Outlined.Settings, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
       Spacer(Modifier.width(16.dp))
       Column(Modifier.weight(1f)) {
         Text(titleText, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        summaryText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        Text(preference.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary.copy(alpha = .7f))
+        summaryText?.let {
+          Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Text(preference.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
       }
     }
   }

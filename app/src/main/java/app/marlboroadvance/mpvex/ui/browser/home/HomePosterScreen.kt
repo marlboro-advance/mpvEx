@@ -1,6 +1,7 @@
 package app.marlboroadvance.mpvex.ui.browser.home
 
 import android.app.Application
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +77,6 @@ object HomePosterScreen : Screen {
       factory = FolderListViewModel.factory(context.applicationContext as Application),
     )
     val folders by foldersViewModel.videoFolders.collectAsState()
-    val isLoading by foldersViewModel.isLoading.collectAsState()
     val loadComplete by foldersViewModel.hasCompletedInitialLoad.collectAsState()
     val playbackRepository = koinInject<PlaybackStateRepository>()
     var library by remember { mutableStateOf<List<HomeVideo>>(emptyList()) }
@@ -138,27 +138,24 @@ object HomePosterScreen : Screen {
           ) {
             if (featured != null) {
               item(key = "featured") {
-                FeaturedTitle(
-                  item = featured,
-                  onClick = {
-                    backStack.add(VideoDetailScreen(featured.video.path, featured.video.bucketId))
-                  },
-                )
+                FeaturedTitle(featured) {
+                  backStack.add(VideoDetailScreen(featured.video.path, featured.video.bucketId))
+                }
               }
             }
             if (continueWatching.isNotEmpty()) {
               item(key = "continue-heading") { ShelfHeading("Continue watching") }
               item(key = "continue-row") {
-                PosterShelf(continueWatching, onVideoClick = { item ->
+                PosterShelf(continueWatching) { item ->
                   backStack.add(VideoDetailScreen(item.video.path, item.video.bucketId))
-                })
+                }
               }
             }
             item(key = "recent-heading") { ShelfHeading("Recently added") }
             item(key = "recent-row") {
-              PosterShelf(latest, onVideoClick = { item ->
+              PosterShelf(latest) { item ->
                 backStack.add(VideoDetailScreen(item.video.path, item.video.bucketId))
-              })
+              }
             }
           }
         }
@@ -185,25 +182,16 @@ private fun PosterShelf(items: List<HomeVideo>, onVideoClick: (HomeVideo) -> Uni
     contentPadding = PaddingValues(horizontal = 18.dp),
   ) {
     items.forEach { item ->
-      Column(
-        modifier = Modifier.width(132.dp).clickable { onVideoClick(item) },
-      ) {
-        Box(
-          Modifier.fillMaxWidth().aspectRatio(0.68f).clip(RoundedCornerShape(12.dp)),
-        ) {
+      Column(modifier = Modifier.width(132.dp).clickable { onVideoClick(item) }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.68f).clip(RoundedCornerShape(12.dp))) {
           LocalPoster(item.video, Modifier.fillMaxSize())
           item.progress?.let { progress ->
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = .7f)))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.7f)))
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(4.dp).background(MaterialTheme.colorScheme.primary))
           }
         }
         Spacer(Modifier.height(7.dp))
-        Text(
-          displayTitle(item.video),
-          style = MaterialTheme.typography.titleSmall,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
+        Text(displayTitle(item.video), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
       }
     }
   }
@@ -211,27 +199,23 @@ private fun PosterShelf(items: List<HomeVideo>, onVideoClick: (HomeVideo) -> Uni
 
 @Composable
 private fun FeaturedTitle(item: HomeVideo, onClick: () -> Unit) {
-  Box(
-    Modifier.fillMaxWidth().height(390.dp).clickable(onClick = onClick),
-  ) {
+  Box(Modifier.fillMaxWidth().height(390.dp).clickable(onClick = onClick)) {
     LocalPoster(item.video, Modifier.fillMaxSize(), widthPx = 900, heightPx = 520)
     Box(
       Modifier.fillMaxSize().background(
         Brush.verticalGradient(
-          0f to Color.Black.copy(alpha = .05f),
-          .42f to Color.Black.copy(alpha = .22f),
-          1f to Color.Black.copy(alpha = .94f),
+          0f to Color.Black.copy(alpha = 0.05f),
+          0.42f to Color.Black.copy(alpha = 0.22f),
+          1f to Color.Black.copy(alpha = 0.94f),
         ),
       ),
     )
-    Column(
-      Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 22.dp, vertical = 26.dp),
-    ) {
-      Text("${if (item.progress != null) "CONTINUE WATCHING" else "IN YOUR LIBRARY"}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = .8f), fontWeight = FontWeight.Bold)
+    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 22.dp, vertical = 26.dp)) {
+      Text(if (item.progress != null) "CONTINUE WATCHING" else "IN YOUR LIBRARY", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.Bold)
       Spacer(Modifier.height(6.dp))
       Text(displayTitle(item.video), style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Spacer(Modifier.height(6.dp))
-      Text("${item.video.resolution.takeUnless { it == "--" } ?: "Video"}  •  ${item.video.durationFormatted}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .82f))
+      Text("${item.video.resolution.takeUnless { it == "--" } ?: "Video"}  •  ${item.video.durationFormatted}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.82f))
       Spacer(Modifier.height(12.dp))
       Button(onClick = onClick) {
         Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -242,7 +226,7 @@ private fun FeaturedTitle(item: HomeVideo, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LocalPoster(video: Video, modifier: Modifier = Modifier, widthPx: Int = 420, heightPx: Int = 620) {
+internal fun LocalPoster(video: Video, modifier: Modifier = Modifier, widthPx: Int = 420, heightPx: Int = 620) {
   val repository = koinInject<app.marlboroadvance.mpvex.domain.thumbnail.ThumbnailRepository>()
   var bitmap by remember(video.path, widthPx, heightPx) {
     mutableStateOf(repository.getThumbnailFromMemory(video, widthPx, heightPx))
@@ -252,14 +236,13 @@ private fun LocalPoster(video: Video, modifier: Modifier = Modifier, widthPx: In
   }
   Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
     bitmap?.let {
-      androidx.compose.foundation.Image(
+      Image(
         bitmap = it.asImageBitmap(),
         contentDescription = "Video poster for ${displayTitle(video)}",
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Crop,
       )
     } ?: Icon(Icons.Default.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(36.dp))
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .15f)))))
   }
 }
 
