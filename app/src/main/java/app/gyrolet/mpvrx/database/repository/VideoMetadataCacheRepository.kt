@@ -87,18 +87,23 @@ class VideoMetadataCacheRepository(
       subtitleCodec = subtitleCodec,
     )
 
-  /** Read known durations without opening any document or consulting the filesystem. */
-  suspend fun getCachedContentMetadata(videos: List<Video>): Map<String, MediaInfoOps.VideoMetadata> =
+  /** Reuse metadata matching the size and modification time observed by the listing. */
+  suspend fun getCachedListingMetadata(
+    videos: List<Video>,
+    includeLocalFiles: Boolean = false,
+  ): Map<String, MediaInfoOps.VideoMetadata> =
     withContext(Dispatchers.IO) {
       ensureMetadataVersion()
-      val sources = videos.filter { it.uri.scheme == "content" }
-      val keys = sources.associateWith { contentKey(it.path, it.uri) }
-      val cached =
-        keys.values
-          .distinct()
-          .chunked(900)
-          .flatMap { dao.getMetadataBatch(it) }
-          .associateBy { it.path }
+      val keys =
+        buildMap {
+          for (video in videos) {
+            when (video.uri.scheme) {
+              "content" -> put(video, contentKey(video.path, video.uri))
+              "file" -> if (includeLocalFiles) put(video, video.path)
+            }
+          }
+        }
+      val cached = readMetadataByKeys(keys.values)
       buildMap {
         for ((video, key) in keys) {
           val entry = cached[key] ?: continue
@@ -108,6 +113,13 @@ class VideoMetadataCacheRepository(
         }
       }
     }
+
+  private suspend fun readMetadataByKeys(keys: Collection<String>): Map<String, VideoMetadataEntity> =
+    keys
+      .distinct()
+      .chunked(900)
+      .flatMap { dao.getMetadataBatch(it) }
+      .associateBy { it.path }
 
   /**
    * SAF and MediaStore content URIs use the provider's size/date, never File(content://...).
@@ -250,8 +262,7 @@ class VideoMetadataCacheRepository(
 
       // Batch lookup from cache
       val paths = files.map { it.first.absolutePath }
-      val cachedEntries = dao.getMetadataBatch(paths)
-      val cachedMap = cachedEntries.associateBy { it.path }
+      val cachedMap = readMetadataByKeys(paths)
 
       // Separate cached and uncached files
       val cachedFiles = mutableListOf<Triple<String, File, VideoMetadataEntity>>()

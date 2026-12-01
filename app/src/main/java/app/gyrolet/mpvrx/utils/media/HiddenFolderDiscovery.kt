@@ -47,7 +47,6 @@ object HiddenFolderDiscovery {
   private const val AUTHORITY = "com.android.externalstorage.documents"
   private const val CACHE_MS = 5 * 60 * 1000L
   private const val MAX_DIRECTORIES = 20_000
-  private const val MAX_DEPTH = 32
   private val mutex = Mutex()
 
   private data class Snapshot(
@@ -146,7 +145,7 @@ object HiddenFolderDiscovery {
           if ((dot || marker != null) && canGrant(relative)) {
             found += HiddenFolderCandidate(directory.absolutePath, relative, visit.volumeId, marker)
             // Only the topmost hidden subtree needs a grant; do not inspect its media.
-          } else if (visit.depth < MAX_DEPTH) {
+          } else {
             val children = runCatching { directory.listFiles() }.getOrNull()
             children?.forEach { child ->
               currentCoroutineContext().ensureActive()

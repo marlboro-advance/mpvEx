@@ -20,6 +20,7 @@ import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.BrowserPreferences
 import app.gyrolet.mpvrx.preferences.FoldersPreferences
 import app.gyrolet.mpvrx.preferences.HiddenScanScope
+import app.gyrolet.mpvrx.preferences.VideoSortType
 import app.gyrolet.mpvrx.repository.MediaFileRepository
 import app.gyrolet.mpvrx.ui.browser.base.BaseBrowserViewModel
 import app.gyrolet.mpvrx.ui.browser.videolist.VideoWithPlaybackInfo
@@ -172,6 +173,11 @@ class MediaLibraryViewModel(
         if (_videos.value.isNotEmpty()) updatePlaybackInfo(mediaIdentifier)
       }
     }
+    viewModelScope.launch {
+      browserPreferences.videoSortType.changes().drop(1).collect { sortType ->
+        if (sortType == VideoSortType.Duration) loadRequests.trySend(true)
+      }
+    }
   }
 
   /**
@@ -196,7 +202,9 @@ class MediaLibraryViewModel(
       MediaLibraryCache.load(
         getApplication(),
         scanOptionsKey = currentLibraryCacheKey(),
-        requireMetadata = MetadataRetrieval.isVideoMetadataNeeded(browserPreferences),
+        requireMetadata =
+          MetadataRetrieval.isVideoMetadataNeeded(browserPreferences) ||
+            browserPreferences.videoSortType.get() == VideoSortType.Duration,
       ) ?: return false
     _videos.value = cached
     _isLoading.value = false
@@ -212,7 +220,6 @@ class MediaLibraryViewModel(
     // comes from refresh() and always re-reads. The MediaStore check queries providers, so it runs
     // off the main thread.
     withContext(Dispatchers.IO) {
-      enrichmentJob?.cancel()
       if (!force &&
         !foldersPreferences.hiddenScanEnabled(HiddenScanScope.LIBRARY) &&
         _videos.value.isNotEmpty() &&
@@ -221,12 +228,14 @@ class MediaLibraryViewModel(
         Log.d(tag, "MediaStore unchanged, keeping current media library")
         return@withContext
       }
+      enrichmentJob?.cancel()
       try {
         // Read before scanning: recording the generation afterwards would bless a MediaStore newer
         // than the data, and the next cold boot would keep a stale list.
         val observedGeneration = MediaStoreGenerationGuard.currentToken(getApplication())
         val scanCacheKey = currentLibraryCacheKey()
-        val metadataEnriched = MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)
+        val needsDuration = browserPreferences.videoSortType.get() == VideoSortType.Duration
+        val needsMetadata = needsDuration || MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)
 
         if (_videos.value.isEmpty()) {
           _isLoading.value = true
@@ -235,26 +244,47 @@ class MediaLibraryViewModel(
           MediaFileRepository.getAllVideos(
             context = getApplication(),
             includeAudioOverride = true,
+            deferFileMetadata = true,
           )
 
-        // Reuse durations learned in any browser mode before showing the fresh listing.
-        // Only genuinely missing metadata may open documents, after the list is visible.
-        val videoList = MetadataRetrieval.restoreCachedContentMetadata(scannedVideos, metadataCache)
+        // Only a duration threshold needs cached metadata before rows can be published.
+        val scanOptions = MediaFileRepository.currentScanOptions(includeAudioOverride = true)
+        val needsCachedDuration =
+          scanOptions.minimumVideoDurationSeconds > 0 || scanOptions.minimumAudioDurationSeconds > 0
+        val videoList =
+          if (needsCachedDuration) {
+            MetadataRetrieval.restoreCachedMetadata(scannedVideos, metadataCache, includeLocalFiles = true)
+          } else {
+            scannedVideos
+          }
         publishVideos(videoList, scanCacheKey, observedGeneration, metadataEnriched = false)
 
-        if (metadataEnriched) {
+        if (needsMetadata || !needsCachedDuration) {
           // Metadata must never hold the refresh queue. The next listing cancels this work.
           enrichmentJob =
             viewModelScope.launch(Dispatchers.IO) {
               try {
+                val cached =
+                  if (needsCachedDuration) {
+                    videoList
+                  } else {
+                    MetadataRetrieval.restoreCachedMetadata(videoList, metadataCache, includeLocalFiles = true)
+                  }
                 val enriched =
-                  MetadataRetrieval.enrichVideosIfNeeded(
-                    context = getApplication(),
-                    videos = videoList,
-                    browserPreferences = browserPreferences,
-                    metadataCache = metadataCache,
-                  )
-                publishVideos(enriched, scanCacheKey, observedGeneration, metadataEnriched = true)
+                  if (needsMetadata) {
+                    MetadataRetrieval.enrichVideosIfNeeded(
+                      context = getApplication(),
+                      videos = cached,
+                      browserPreferences = browserPreferences,
+                      metadataCache = metadataCache,
+                      needsDuration = needsDuration,
+                    )
+                  } else {
+                    cached
+                  }
+                if (needsMetadata || enriched != videoList) {
+                  publishVideos(enriched, scanCacheKey, observedGeneration, metadataEnriched = needsMetadata)
+                }
               } catch (cancelled: CancellationException) {
                 throw cancelled
               } catch (error: Exception) {

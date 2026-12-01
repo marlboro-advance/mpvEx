@@ -2,6 +2,12 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
+## Unreleased
+
+- **Faster local browsing:** Folder, Tree, and Library show playable files before optional metadata
+  finishes loading. Tree View and the hidden-folder picker can reach deeply nested `.nomedia` and
+  dot folders without changing which folders are allowed by your hidden-folder settings.
+
 ## 3.2.0 — Playback
 
 **Release date:** November 28, 2026 · [Compare every change since 3.1.1 →](https://github.com/Riteshp2001/mpvRx/compare/v3.1.1...v3.2.0)

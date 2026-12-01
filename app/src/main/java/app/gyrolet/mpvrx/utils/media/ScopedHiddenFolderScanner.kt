@@ -6,6 +6,7 @@ package app.gyrolet.mpvrx.utils.media
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.domain.media.model.VideoFolder
@@ -16,12 +17,18 @@ import app.gyrolet.mpvrx.utils.storage.VideoScanUtils
 import app.gyrolet.mpvrx.utils.storage.normalizeHiddenMarkerName
 import app.gyrolet.mpvrx.utils.storage.storagePathKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Play Store folder grants (SAF tree URIs). Each granted tree is listed like a plain file browser:
@@ -78,15 +85,17 @@ object ScopedHiddenFolderScanner {
     }
   }
 
-  // Keep walks bounded even if a document provider exposes cyclic or excessively deep trees.
-  private const val MAX_DIRECTORY_DEPTH = 64
+  // Limit provider work without imposing a cutoff on a legitimately deep tree.
+  private const val MAX_DIRECTORIES = 20_000
+  private const val DIRECTORY_QUERY_BATCH = 6
+  private const val LISTINGS_TTL_MS = 30_000L
+  private const val MAX_CACHED_FILES = 32_000
 
   private data class DirectoryVisit(
     val uri: Uri,
     val bucketId: String,
     val name: String,
     val displayName: String,
-    val depth: Int,
     val parentBucketId: String?,
   )
 
@@ -95,10 +104,50 @@ object ScopedHiddenFolderScanner {
     val grantedTreeUri: String,
   )
 
+  private data class ListingKey(
+    val grants: Set<String>,
+    val includeDotFolders: Boolean,
+    val excludedMarkers: Set<String>,
+    val generation: Long,
+  )
+
+  private class GrantedListings(
+    val key: ListingKey,
+    val index: Map<String, IndexedDirectory>,
+    val files: Map<String, List<ChildEntry>>,
+  ) {
+    val completedAt = SystemClock.elapsedRealtime()
+  }
+
   private enum class WalkStep { Descend, SkipSubtree, Stop }
+
+  private val listingMutex = Mutex()
+  private val listingGeneration = AtomicLong()
+
+  @Volatile private var cachedListings: GrantedListings? = null
 
   // Filled by getFolders so a folder can be opened without walking its grant again.
   @Volatile private var indexedDirectories: Map<String, IndexedDirectory> = emptyMap()
+
+  internal fun invalidateListings() {
+    listingGeneration.incrementAndGet()
+    cachedListings = null
+  }
+
+  internal fun readableGrants(
+    context: Context,
+    configuredGrants: Set<String>,
+  ): Set<String> =
+    if (configuredGrants.isEmpty()) {
+      emptySet()
+    } else {
+      context.contentResolver.persistedUriPermissions
+        .asSequence()
+        .filter { it.isReadPermission }
+        .map { it.uri.toString() }
+        .filter { it in configuredGrants }
+        .toSet()
+    }
 
   fun isIndexedDescendant(
     bucketId: String,
@@ -147,45 +196,85 @@ object ScopedHiddenFolderScanner {
     markerNames: Set<String> = setOf(".nomedia"),
     ignoredMarkerNames: Set<String> = emptySet(),
     scanOptions: MediaScanOptions = MediaScanOptions(),
+    forceRefresh: Boolean = false,
+    onFolderMedia: ((String, List<Video>) -> Unit)? = null,
   ): List<VideoFolder> =
     withContext(Dispatchers.IO) {
       val normalizedMarkers = markerNames.mapNotNull(::normalizeHiddenMarkerName).toSet()
       val ignoredMarkers = ignoredMarkerNames.mapNotNull(::normalizeHiddenMarkerName).toSet()
       val excludedMarkers = if (includeMarkedFolders) normalizedMarkers.intersect(ignoredMarkers) else normalizedMarkers
-      val folders = mutableListOf<VideoFolder>()
+      val listings = getGrantedListings(context, grantedTreeUris, includeDotFolders, excludedMarkers, forceRefresh)
+      // Keep aliases for opening documents through their original grant. Deduplicate only visible rows.
+      indexedDirectories = listings.index
+      listings.files
+        .mapNotNull { (bucketId, children) ->
+          currentCoroutineContext().ensureActive()
+          val visit = listings.index.getValue(bucketId).visit
+          val items =
+            mediaItems(bucketId, visit.displayName, children, includeAudio, audioOnly)
+              .filter { (includeDotFolders || !it.displayName.startsWith(".")) && scanOptions.includesVideo(it) }
+          if (items.isEmpty()) return@mapNotNull null
+          onFolderMedia?.invoke(bucketId, items)
+          VideoFolder(
+            bucketId = bucketId,
+            name = visit.displayName,
+            path = bucketId,
+            videoCount = items.size,
+            totalSize = items.sumOf { it.size },
+            totalDuration = 0L,
+            lastModified = items.maxOfOrNull { it.dateModified } ?: 0L,
+            // Folders MediaStore also lists are dropped as local duplicates; the rest are hidden.
+            isHidden = true,
+          )
+        }.distinctBy { documentKey(Uri.parse(it.bucketId)) }
+        .sortedBy { it.name.lowercase(Locale.ROOT) }
+    }
+
+  private suspend fun getGrantedListings(
+    context: Context,
+    grantedTreeUris: Set<String>,
+    includeDotFolders: Boolean,
+    excludedMarkers: Set<String>,
+    forceRefresh: Boolean,
+  ): GrantedListings =
+    listingMutex.withLock {
+      val key =
+        ListingKey(
+          readableGrants(context, grantedTreeUris),
+          includeDotFolders,
+          excludedMarkers,
+          listingGeneration.get(),
+        )
+      cachedListings?.let {
+        if (!forceRefresh && key == it.key && SystemClock.elapsedRealtime() - it.completedAt < LISTINGS_TTL_MS) {
+          return@withLock it
+        }
+      }
       val discovered = mutableMapOf<String, IndexedDirectory>()
-      for (treeUri in grantedTreeUris.sorted()) {
-        walkGrant(context, treeUri, skipDotDirectories = !includeDotFolders) { visit, children ->
+      val files = mutableMapOf<String, List<ChildEntry>>()
+      var fileCount = 0L
+      for (treeUri in key.grants.sorted()) {
+        walkGrant(
+          context,
+          treeUri,
+          skipDotDirectories = !includeDotFolders,
+          parallelQueries = DIRECTORY_QUERY_BATCH,
+        ) { visit, children ->
           if (children.any { it.isFile && it.name in excludedMarkers }) {
             return@walkGrant WalkStep.SkipSubtree
           }
           discovered[visit.bucketId] = IndexedDirectory(visit, treeUri)
-          val items =
-            mediaItems(visit.bucketId, visit.displayName, children, includeAudio, audioOnly)
-              .filter { (includeDotFolders || !it.displayName.startsWith(".")) && scanOptions.includesVideo(it) }
-          // Keep the directory in the traversal index, but only show folders with playable items.
-          // Empty parents must still be descended into so their non-empty children remain visible.
-          if (items.isNotEmpty()) {
-            folders +=
-              VideoFolder(
-                bucketId = visit.bucketId,
-                name = visit.displayName,
-                path = visit.bucketId,
-                videoCount = items.size,
-                totalSize = items.sumOf { it.size },
-                totalDuration = 0L,
-                lastModified = items.maxOfOrNull { it.dateModified } ?: 0L,
-                // Folders MediaStore also lists are dropped as local duplicates; the rest are hidden.
-                isHidden = true,
-              )
-          }
+          val directFiles = children.filter(ChildEntry::isFile)
+          if (directFiles.isNotEmpty()) files[visit.bucketId] = directFiles
+          fileCount += directFiles.size
           WalkStep.Descend
         }
       }
-      // Retain every grant alias in the index so removing one grant or using a saved folder link
-      // still resolves correctly. Only the displayed folder list collapses equivalent documents.
-      indexedDirectories = discovered.toMap()
-      folders.distinctBy { documentKey(Uri.parse(it.bucketId)) }.sortedBy { it.name.lowercase(Locale.ROOT) }
+      GrantedListings(key, discovered, files).also {
+        if (key.generation == listingGeneration.get()) {
+          cachedListings = it.takeIf { fileCount <= MAX_CACHED_FILES }
+        }
+      }
     }
 
   /**
@@ -219,7 +308,9 @@ object ScopedHiddenFolderScanner {
     val cached = indexedDirectories[bucketId]
     if (cached != null &&
       cached.grantedTreeUri in grantedTreeUris &&
-      openPersistedTreeDocument(context, cached.grantedTreeUri) != null
+      context.contentResolver.persistedUriPermissions.any { permission ->
+        permission.isReadPermission && permission.uri.toString() == cached.grantedTreeUri
+      }
     ) {
       return cached.visit
     }
@@ -240,11 +331,18 @@ object ScopedHiddenFolderScanner {
     context: Context,
     treeUri: String,
     skipDotDirectories: Boolean,
+    parallelQueries: Int = 1,
     visit: suspend (DirectoryVisit, List<ChildEntry>) -> WalkStep,
   ) {
     val root = openPersistedTreeDocument(context, treeUri) ?: return
     val rootName = root.name ?: Uri.parse(treeUri).lastPathSegment?.substringAfterLast(':') ?: "Selected folder"
-    walkFrom(context, DirectoryVisit(root.uri, treeUri, rootName, rootName, 0, null), skipDotDirectories, visit)
+    walkFrom(
+      context,
+      DirectoryVisit(root.uri, treeUri, rootName, rootName, null),
+      skipDotDirectories,
+      parallelQueries,
+      visit,
+    )
   }
 
   /** Breadth-first walk from [start]: one provider query per directory, and [visit] can prune or stop. */
@@ -252,32 +350,52 @@ object ScopedHiddenFolderScanner {
     context: Context,
     start: DirectoryVisit,
     skipDotDirectories: Boolean,
+    parallelQueries: Int = 1,
     visit: suspend (DirectoryVisit, List<ChildEntry>) -> WalkStep,
   ) {
     val queue = ArrayDeque<DirectoryVisit>()
     val visited = hashSetOf<String>()
     queue.addLast(start)
+    var limitLogged = false
     while (queue.isNotEmpty()) {
       currentCoroutineContext().ensureActive()
-      val directory = queue.removeFirst()
-      if (skipDotDirectories && directory.name.startsWith(".")) continue
-      if (!visited.add(documentKey(directory.uri))) continue
-      val children = listChildren(context, directory.uri)
-      val step = visit(directory, children)
-      if (step == WalkStep.Stop) return
-      if (step == WalkStep.SkipSubtree || directory.depth >= MAX_DIRECTORY_DEPTH) continue
-      for (child in children) {
-        if (!child.isDirectory) continue
-        queue.addLast(
-          DirectoryVisit(
-            uri = child.uri,
-            bucketId = child.uri.toString(),
-            name = child.name,
-            displayName = "${directory.displayName} / ${child.name}",
-            depth = directory.depth + 1,
-            parentBucketId = directory.bucketId,
-          ),
-        )
+      val batch =
+        buildList {
+          repeat(minOf(queue.size, parallelQueries)) {
+            val directory = queue.removeFirst()
+            if ((!skipDotDirectories || !directory.name.startsWith('.')) && visited.add(documentKey(directory.uri))) {
+              add(directory)
+            }
+          }
+        }
+      val listings =
+        if (batch.size <= 1) {
+          batch.map { listChildren(context, it.uri) }
+        } else {
+          coroutineScope { batch.map { directory -> async { listChildren(context, directory.uri) } }.awaitAll() }
+        }
+      batch.forEachIndexed { index, directory ->
+        val children = listings[index]
+        val step = visit(directory, children)
+        if (step == WalkStep.Stop) return
+        if (step == WalkStep.SkipSubtree) return@forEachIndexed
+        for (child in children) {
+          if (!child.isDirectory) continue
+          if (queue.size + visited.size >= MAX_DIRECTORIES) {
+            if (!limitLogged) Log.w(TAG, "Reached the directory limit browsing a granted folder")
+            limitLogged = true
+            break
+          }
+          queue.addLast(
+            DirectoryVisit(
+              uri = child.uri,
+              bucketId = child.uri.toString(),
+              name = child.name,
+              displayName = "${directory.displayName} / ${child.name}",
+              parentBucketId = directory.bucketId,
+            ),
+          )
+        }
       }
     }
   }

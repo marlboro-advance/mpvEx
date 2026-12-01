@@ -21,6 +21,9 @@ import app.gyrolet.mpvrx.database.repository.VideoMetadataCacheRepository
 import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.utils.logging.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -37,6 +40,7 @@ import kotlin.math.pow
  */
 object VideoScanUtils : KoinComponent {
   private const val TAG = "VideoScanUtils"
+  private const val FILESYSTEM_LISTING_BATCH = 6
   private val metadataCache: VideoMetadataCacheRepository by inject()
 
   /**
@@ -58,6 +62,16 @@ object VideoScanUtils : KoinComponent {
 
   private fun directChildSelectionArgs(folderKey: String): Array<String> = arrayOf("$folderKey/%", "$folderKey/%/%")
 
+  private class FolderListings(
+    val paths: Map<String, String>,
+  ) {
+    val videos = paths.mapValues { linkedMapOf<String, Video>() }
+    private val singleKey = paths.keys.singleOrNull()
+    val selectionArgs = singleKey?.let(::directChildSelectionArgs)
+
+    fun selection(column: String): String? = singleKey?.let { DIRECT_CHILD_SELECTION.format(column) }
+  }
+
   // Extensions where MediaStore duration is unreliable (returns 0)
   private val MEDIASTORE_DURATION_UNRELIABLE = setOf("ts", "mts", "m2ts")
 
@@ -70,83 +84,124 @@ object VideoScanUtils : KoinComponent {
     folderPath: String,
     options: MediaScanOptions = MediaScanOptions(),
     forceFileSystemCheck: Boolean = false,
+    deferFileMetadata: Boolean = false,
+  ): List<Video> = getVideosInFolders(context, listOf(folderPath), options, forceFileSystemCheck, deferFileMetadata)
+
+  /** One MediaStore pass for a library listing, rather than a provider query for each bucket. */
+  internal suspend fun getVideosInFolders(
+    context: Context,
+    folderPaths: Collection<String>,
+    options: MediaScanOptions,
+    forceFileSystemCheck: Boolean = false,
+    deferFileMetadata: Boolean = false,
   ): List<Video> =
     withContext(Dispatchers.IO) {
-      val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return@withContext emptyList()
-      val videosMap = mutableMapOf<String, Video>()
-      val noMediaPathFilter = NoMediaPathFilter(options)
-      val folder = File(normalizedFolderPath)
-
-      if (noMediaPathFilter.shouldExcludeDirectory(folder)) {
-        return@withContext emptyList()
-      }
-
-      // Try MediaStore first (fast)
-      val keyResolver = MediaPathKeyResolver()
-      scanVideosFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter, keyResolver)
-      if (options.includeAudio) {
-        scanAudioFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter, options, keyResolver)
-      }
-      for (video in UnindexedVideoDiscovery.videos(options, normalizedFolderPath)) {
-        val key = keyResolver.key(video.path) ?: continue
-        videosMap.putIfAbsent(key, video)
-      }
-
-      // MediaStore returns 0 duration for .ts/.mts/.m2ts — fix those entries now
-      val zeroTsKeys =
-        videosMap.keys.filter { key ->
-          val v = videosMap[key] ?: return@filter false
-          v.duration <= 0L && v.path.substringAfterLast('.').lowercase() in MEDIASTORE_DURATION_UNRELIABLE
-        }
-      for (key in zeroTsKeys) {
-        currentCoroutineContext().ensureActive()
-        val v = videosMap[key] ?: continue
-        try {
-          val file = File(v.path)
-          if (!app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY && !file.exists()) continue
-          val meta =
-            if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) {
-              metadataCache.getOrExtractContentMetadata(v)
-            } else {
-              metadataCache.getOrExtractMetadata(file, v.uri, v.displayName)
-            }
-          if (meta != null && meta.durationMs > 0L) {
-            videosMap[key] =
-              v.copy(
-                duration = meta.durationMs,
-                durationFormatted = formatDuration(meta.durationMs),
-              )
+      val noMediaPathFilter = options.pathFilter
+      val paths =
+        buildMap {
+          for (rawPath in folderPaths) {
+            currentCoroutineContext().ensureActive()
+            val path = normalizeStoragePath(rawPath) ?: continue
+            val key = storagePathKey(path) ?: continue
+            if (!noMediaPathFilter.shouldExcludeDirectory(File(path))) putIfAbsent(key, path)
           }
-        } catch (error: kotlinx.coroutines.CancellationException) {
-          throw error
-        } catch (_: Exception) {
+        }
+      if (paths.isEmpty()) return@withContext emptyList()
+      val listings = FolderListings(paths)
+      val keyResolver = MediaPathKeyResolver()
+      val folderResolver = MediaFolderResolver(noMediaPathFilter)
+      scanVideosFromMediaStore(context, listings, options, folderResolver, keyResolver)
+      if (options.includeAudio) {
+        scanAudioFromMediaStore(context, listings, options, folderResolver, keyResolver)
+      }
+      val singleFolder = paths.entries.singleOrNull()
+      for (video in UnindexedVideoDiscovery.videos(options, singleFolder?.value)) {
+        val folderKey = singleFolder?.key ?: storagePathKey(video.bucketId) ?: continue
+        val videos = listings.videos[folderKey] ?: continue
+        val key = keyResolver.key(video.path) ?: continue
+        videos.putIfAbsent(key, video)
+      }
+
+      for (videos in listings.videos.values) fixTransportStreamDurations(videos)
+
+      if (!app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) {
+        // A refresh also verifies directories that MediaStore already knows about.
+        val fallback =
+          paths.entries.filter { (key, _) ->
+            val mediaStoreRows = listings.videos.getValue(key).size
+            shouldRunFilesystemVideoCheck(forceFileSystemCheck, mediaStoreRows)
+          }
+
+        suspend fun listFallback(
+          entry: Map.Entry<String, String>,
+          resolver: MediaPathKeyResolver,
+        ) {
+          currentCoroutineContext().ensureActive()
+          scanVideosFromFileSystem(
+            File(entry.value),
+            listings.videos.getValue(entry.key),
+            options,
+            noMediaPathFilter,
+            resolver,
+            deferFileMetadata,
+          )
+        }
+
+        val listingOnly =
+          deferFileMetadata && options.minimumVideoDurationSeconds == 0 && options.minimumAudioDurationSeconds == 0
+        if (listingOnly && fallback.size > 1) {
+          // Hidden folders can all miss MediaStore. Overlap FUSE reads without flooding the device.
+          for (batch in fallback.chunked(FILESYSTEM_LISTING_BATCH)) {
+            coroutineScope { batch.map { entry -> async { listFallback(entry, MediaPathKeyResolver()) } }.awaitAll() }
+          }
+        } else {
+          for (entry in fallback) listFallback(entry, keyResolver)
         }
       }
 
-      // Manual refreshes force a filesystem verification pass so new/deleted files are reflected
-      // even before MediaStore catches up.
-      if (
-        !app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY &&
-        folder.exists() &&
-        folder.canRead() &&
-        shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size)
-      ) {
-        scanVideosFromFileSystem(context, folder, videosMap, options, noMediaPathFilter, keyResolver)
+      listings.videos.values.flatMap { videos ->
+        currentCoroutineContext().ensureActive()
+        videos.values.filter(options::includesVideo).sortedBy { it.displayName.lowercase(Locale.getDefault()) }
       }
-
-      videosMap.values
-        .filter(options::includesVideo)
-        .sortedBy { it.displayName.lowercase(Locale.getDefault()) }
     }
+
+  private suspend fun fixTransportStreamDurations(videos: MutableMap<String, Video>) {
+    for ((key, video) in videos) {
+      if (video.duration > 0L ||
+        video.path.substringAfterLast('.').lowercase() !in MEDIASTORE_DURATION_UNRELIABLE
+      ) {
+        continue
+      }
+      currentCoroutineContext().ensureActive()
+      try {
+        val file = File(video.path)
+        if (!app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY && !file.exists()) continue
+        val metadata =
+          if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) {
+            metadataCache.getOrExtractContentMetadata(video)
+          } else {
+            metadataCache.getOrExtractMetadata(file, video.uri, video.displayName)
+          }
+        if (metadata != null && metadata.durationMs > 0L) {
+          videos[key] =
+            video.copy(duration = metadata.durationMs, durationFormatted = formatDuration(metadata.durationMs))
+        }
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        Log.w(TAG, "Could not read transport-stream duration for ${video.path}", error)
+      }
+    }
+  }
 
   /**
    * Scan videos from MediaStore
    */
   private suspend fun scanVideosFromMediaStore(
     context: Context,
-    folderPath: String,
-    videosMap: MutableMap<String, Video>,
-    noMediaPathFilter: NoMediaPathFilter,
+    listings: FolderListings,
+    options: MediaScanOptions,
+    folderResolver: MediaFolderResolver,
     keyResolver: MediaPathKeyResolver,
   ) {
     val baseProjection =
@@ -164,18 +219,13 @@ object VideoScanUtils : KoinComponent {
       )
     val projectionWithRotation = baseProjection + videoRotationColumn
 
-    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return
-    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return
-    val selection = DIRECT_CHILD_SELECTION.format(MediaStore.Video.Media.DATA)
-    val selectionArgs = directChildSelectionArgs(normalizedFolderKey)
-
     try {
       fun queryVideos(projection: Array<String>) =
         context.contentResolver.query(
           MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
           projection,
-          selection,
-          selectionArgs,
+          listings.selection(MediaStore.Video.Media.DATA),
+          listings.selectionArgs,
           "${MediaStore.Video.Media.DISPLAY_NAME} ASC",
         )
       val cursor =
@@ -200,7 +250,6 @@ object VideoScanUtils : KoinComponent {
         val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
         val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
         val rotationColumn = cursor.getColumnIndex(videoRotationColumn)
-        val folderResolver = MediaFolderResolver(noMediaPathFilter)
         val existenceCache = FolderListingExistenceCache()
 
         while (cursor.moveToNext()) {
@@ -208,10 +257,10 @@ object VideoScanUtils : KoinComponent {
           val path = cursor.getString(dataColumn)?.takeIf { it.isNotBlank() } ?: continue
           val file = File(path)
 
-          if (!FileTypeUtils.isVideoFile(file)) continue
-          // Only direct children
+          if (!FileTypeUtils.isVideoFile(file) || (!options.includeDotFolders && file.name.startsWith('.'))) continue
           val folder = folderResolver.resolve(file.parent) ?: continue
-          if (folder.key != normalizedFolderKey || folder.excluded) continue
+          val normalizedFolderPath = listings.paths[folder.key] ?: continue
+          if (folder.excluded) continue
           if (!app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY && !existenceCache.exists(file)) continue
           val normalizedPath = normalizeStoragePath(path) ?: continue
 
@@ -237,7 +286,7 @@ object VideoScanUtils : KoinComponent {
             )
 
           val videoKey = keyResolver.key(normalizedPath) ?: normalizedPath
-          videosMap[videoKey] =
+          listings.videos.getValue(folder.key)[videoKey] =
             Video(
               id = id,
               title = title,
@@ -272,10 +321,9 @@ object VideoScanUtils : KoinComponent {
 
   private suspend fun scanAudioFromMediaStore(
     context: Context,
-    folderPath: String,
-    videosMap: MutableMap<String, Video>,
-    noMediaPathFilter: NoMediaPathFilter,
+    listings: FolderListings,
     options: MediaScanOptions,
+    folderResolver: MediaFolderResolver,
     keyResolver: MediaPathKeyResolver,
   ) {
     val projection =
@@ -290,17 +338,13 @@ object VideoScanUtils : KoinComponent {
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.MIME_TYPE,
       )
-    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return
-    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return
-    val selection = DIRECT_CHILD_SELECTION.format(MediaStore.Audio.Media.DATA)
-
     try {
       context.contentResolver
         .query(
           MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
           projection,
-          selection,
-          directChildSelectionArgs(normalizedFolderKey),
+          listings.selection(MediaStore.Audio.Media.DATA),
+          listings.selectionArgs,
           "${MediaStore.Audio.Media.DISPLAY_NAME} ASC",
         )?.use { cursor ->
           val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -312,15 +356,14 @@ object VideoScanUtils : KoinComponent {
           val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
           val addedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
           val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
-          val folderResolver = MediaFolderResolver(noMediaPathFilter)
-
           while (cursor.moveToNext()) {
             currentCoroutineContext().ensureActive()
             val path = cursor.getString(dataColumn)?.takeIf { it.isNotBlank() } ?: continue
             val file = File(path)
-            if (!FileTypeUtils.isAudioFile(file)) continue
+            if (!FileTypeUtils.isAudioFile(file) || (!options.includeDotFolders && file.name.startsWith('.'))) continue
             val folder = folderResolver.resolve(file.parent) ?: continue
-            if (folder.key != normalizedFolderKey || folder.excluded) continue
+            val normalizedFolderPath = listings.paths[folder.key] ?: continue
+            if (folder.excluded) continue
             if (!app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY && !file.isFile) continue
             val duration = cursor.getLong(durationColumn)
             if (!options.includesAudioDuration(duration)) continue
@@ -330,7 +373,7 @@ object VideoScanUtils : KoinComponent {
             val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
             val size = cursor.getLong(sizeColumn)
             val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
-            videosMap[keyResolver.key(normalizedPath) ?: normalizedPath] =
+            listings.videos.getValue(folder.key)[keyResolver.key(normalizedPath) ?: normalizedPath] =
               Video(
                 id = id,
                 title = title,
@@ -366,12 +409,12 @@ object VideoScanUtils : KoinComponent {
    * Scan videos from filesystem (fallback)
    */
   private suspend fun scanVideosFromFileSystem(
-    context: Context,
     folder: File,
     videosMap: MutableMap<String, Video>,
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
     keyResolver: MediaPathKeyResolver,
+    deferFileMetadata: Boolean,
   ) {
     try {
       val files = folder.listFiles() ?: return
@@ -397,9 +440,9 @@ object VideoScanUtils : KoinComponent {
 
       val metadataMap =
         metadataCache.getOrExtractMetadataBatch(
-          filesToProcess.map { file ->
-            Triple(file, Uri.fromFile(file), file.name)
-          },
+          filesToProcess
+            .filter { !deferFileMetadata || options.filtersDuration(FileTypeUtils.isAudioFile(it)) }
+            .map { file -> Triple(file, Uri.fromFile(file), file.name) },
         )
 
       for (file in filesToProcess) {

@@ -20,6 +20,17 @@ interface DirectoryScanDao {
   @Query("SELECT * FROM directory_scan_index WHERE scanKey = :scanKey")
   suspend fun getEntries(scanKey: String): List<DirectoryScanEntity>
 
+  @Query("SELECT * FROM directory_scan_index WHERE scanKey = :scanKey AND videoCount > 0")
+  suspend fun getMediaFolders(scanKey: String): List<DirectoryScanEntity>
+
+  @Query(
+    "SELECT EXISTS(SELECT 1 FROM directory_scan_index WHERE scanKey = :scanKey AND path = :path AND videoCount > 0)",
+  )
+  suspend fun containsMediaFolder(
+    scanKey: String,
+    path: String,
+  ): Boolean
+
   @Query("SELECT DISTINCT rootPath FROM directory_scan_index WHERE scanKey = :scanKey AND isNoMediaRoot = 1")
   suspend fun getNoMediaRoots(scanKey: String): List<String>
 

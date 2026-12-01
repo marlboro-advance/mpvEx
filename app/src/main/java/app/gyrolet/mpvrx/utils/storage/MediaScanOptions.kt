@@ -25,6 +25,7 @@ data class MediaScanOptions(
   val minimumMediaFileSizeBytes: Long = 0L,
   val whitelistEnabled: Boolean = false,
   val whitelistedPaths: Set<String> = emptySet(),
+  val includeTreeFolderDurations: Boolean = true,
 ) {
   val normalizedHiddenFolderMarkerNames: Set<String> =
     hiddenFolderMarkerNames.mapNotNull(::normalizeHiddenMarkerName).toSet()
@@ -115,6 +116,7 @@ class NoMediaPathFilter(
 
   fun shouldExcludeDirectory(directory: File?): Boolean {
     if (directory == null) return false
+    if (options.includeDotFolders && excludedMarkerNames.isEmpty()) return false
 
     return hasHiddenMarkerInPath(directory)
   }

@@ -19,6 +19,7 @@ import app.gyrolet.mpvrx.domain.browser.PathComponent
 import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.domain.playbackstate.repository.PlaybackStateRepository
 import app.gyrolet.mpvrx.preferences.BrowserPreferences
+import app.gyrolet.mpvrx.preferences.FolderSortType
 import app.gyrolet.mpvrx.preferences.FoldersPreferences
 import app.gyrolet.mpvrx.repository.MediaFileRepository
 import app.gyrolet.mpvrx.ui.browser.base.BaseBrowserViewModel
@@ -345,6 +346,17 @@ class FileSystemBrowserViewModel(
     // The cached media topology is reusable; only the visible flatten depth changes.
     viewModelScope.launch {
       browserPreferences.treeFlattenDepth
+        .changes()
+        .drop(1)
+        .collectLatest { loadCurrentDirectory() }
+    }
+    viewModelScope.launch {
+      browserPreferences.folderSortType.changes().drop(1).collectLatest { sortType ->
+        if (sortType == FolderSortType.VideoCount) loadCurrentDirectory()
+      }
+    }
+    viewModelScope.launch {
+      browserPreferences.showTotalDurationChip
         .changes()
         .drop(1)
         .collectLatest { loadCurrentDirectory() }
@@ -794,6 +806,7 @@ class FileSystemBrowserViewModel(
                   path,
                   showAllFileTypes = false,
                   forceFileSystemCheck = forceFileSystemCheck,
+                  deferFileMetadata = true,
                 )
               }
             scanResult
@@ -815,6 +828,7 @@ class FileSystemBrowserViewModel(
                 itemCountByPath[path] = items.size
 
                 unsortedItemsState.value = items
+                _isLoading.value = false
                 loadedDirectoryPath = path
                 reconcileItemChanges(path, items, scanRevision)
 
@@ -822,23 +836,24 @@ class FileSystemBrowserViewModel(
                 val videoCount = items.filterIsInstance<FileSystemItem.VideoFile>().size
                 Log.d(TAG, "Loaded directory: $path with $folderCount folders, $videoCount videos")
 
-                // ZIP entries need basic metadata even when optional metadata chips are disabled.
+                val needsDuration = browserPreferences.folderSortType.get() == FolderSortType.VideoCount
                 val enrichedItems =
-                  if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences) ||
-                    items.any { item ->
-                      item is FileSystemItem.VideoFile && ZipArchiveMedia.isPlaybackUri(item.video.uri.toString())
-                    }
-                  ) {
-                    Log.d(TAG, "Enriching $videoCount videos with metadata")
+                  if (videoCount > 0) {
                     val videoFiles = items.filterIsInstance<FileSystemItem.VideoFile>()
-                    val videos = videoFiles.map { it.video }
                     val enrichedVideos =
                       withContext(Dispatchers.IO) {
+                        val videos =
+                          MetadataRetrieval.restoreCachedMetadata(
+                            videoFiles.map { it.video },
+                            metadataCache,
+                            includeLocalFiles = true,
+                          )
                         MetadataRetrieval.enrichVideosIfNeeded(
                           context = getApplication(),
                           videos = videos,
                           browserPreferences = browserPreferences,
                           metadataCache = metadataCache,
+                          needsDuration = needsDuration,
                         )
                       }
 
@@ -954,10 +969,12 @@ class FileSystemBrowserViewModel(
         }
       val isWatched =
         !video.isAudio &&
-          (sharedInfo?.isWatched ?: (
-            playbackState?.hasBeenWatched == true ||
-              (watchedThreshold > 0 && progressValue >= watchedThreshold / 100f)
-          ))
+          (
+            sharedInfo?.isWatched ?: (
+              playbackState?.hasBeenWatched == true ||
+                (watchedThreshold > 0 && progressValue >= watchedThreshold / 100f)
+            )
+          )
       if (isWatched) watchedIds += video.id
 
       if (!video.isAudio && playbackState != null && progressValue in 0.01f..0.99f) {

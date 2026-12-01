@@ -93,11 +93,12 @@ object MetadataRetrieval {
     )
   }
 
-  suspend fun restoreCachedContentMetadata(
+  suspend fun restoreCachedMetadata(
     videos: List<Video>,
     metadataCache: VideoMetadataCacheRepository,
+    includeLocalFiles: Boolean = false,
   ): List<Video> {
-    val cached = metadataCache.getCachedContentMetadata(videos)
+    val cached = metadataCache.getCachedListingMetadata(videos, includeLocalFiles)
     return videos.map { video -> cached[video.path]?.let { withMetadata(video, it) } ?: video }
   }
 
@@ -110,17 +111,22 @@ object MetadataRetrieval {
     videos: List<Video>,
     browserPreferences: BrowserPreferences,
     metadataCache: VideoMetadataCacheRepository,
+    needsDuration: Boolean = false,
   ): List<Video> =
     withContext(Dispatchers.IO) {
       val metadataChipsEnabled = isVideoMetadataNeeded(browserPreferences)
-      if (!metadataChipsEnabled) {
+      if (!metadataChipsEnabled && !needsDuration) {
         return@withContext videos
       }
 
       // Filter videos that need metadata extraction
       // MediaStore provides width, height, duration but NOT FPS or subtitle info
       // So we need to extract metadata if FPS or subtitle info is missing
-      val videosNeedingMetadata = videos.filter { needsVideoMetadata(it, browserPreferences) }
+      val videosNeedingMetadata =
+        videos.filter {
+          needsVideoMetadata(it, browserPreferences) ||
+            (needsDuration && it.duration <= 0L && !ZipArchiveMedia.isPlaybackUri(it.uri.toString()))
+        }
 
       if (videosNeedingMetadata.isEmpty()) {
         return@withContext videos
@@ -213,7 +219,7 @@ object MetadataRetrieval {
 
         if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) {
           val videos =
-            restoreCachedContentMetadata(
+            restoreCachedMetadata(
               app.gyrolet.mpvrx.repository.MediaFileRepository
                 .getVideosInFolder(
                   context,

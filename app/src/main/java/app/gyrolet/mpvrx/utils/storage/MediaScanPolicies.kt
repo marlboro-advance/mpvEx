@@ -23,7 +23,7 @@ internal fun shouldRunFilesystemVideoCheck(
 internal fun shouldIncludePrimaryStorageInFilesystemFolderScan(
   options: MediaScanOptions,
   forceFileSystemCheck: Boolean,
-): Boolean = forceFileSystemCheck || options.includeNoMediaFolders
+): Boolean = forceFileSystemCheck || options.includeNoMediaFolders || options.includeDotFolders
 
 internal fun getPrimaryStorageSupplementalScanRoots(primaryStorageRoot: File): List<File> {
   val normalizedRoot = normalizeStoragePath(primaryStorageRoot.absolutePath) ?: return emptyList()

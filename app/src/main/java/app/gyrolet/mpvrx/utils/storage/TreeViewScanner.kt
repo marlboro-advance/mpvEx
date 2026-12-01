@@ -14,12 +14,16 @@ import android.os.Environment
 import android.provider.MediaStore
 import app.gyrolet.mpvrx.ui.player.PlaybackIdentity
 import app.gyrolet.mpvrx.utils.logging.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,9 +36,7 @@ import java.util.concurrent.ConcurrentHashMap
 object TreeViewScanner {
   private const val TAG = "TreeViewScanner"
 
-  private var cachedTreeViewData: Map<String, FolderNode>? = null
-  private var cacheTimestamp: Long = 0
-  private var cacheOptionsKey: String? = null
+  @Volatile private var cachedTree: TreeSnapshot? = null
   private const val CACHE_TTL_MS = 10_000L
 
   // Revalidates a stale snapshot off the UI path; each exact key is refreshed by one job at a time.
@@ -42,9 +44,7 @@ object TreeViewScanner {
   private val refreshingKeys = ConcurrentHashMap.newKeySet<String>()
 
   fun clearCache() {
-    cachedTreeViewData = null
-    cacheTimestamp = 0
-    cacheOptionsKey = null
+    cachedTree = null
   }
 
   data class FolderData(
@@ -104,6 +104,32 @@ object TreeViewScanner {
     val newLabelOverrides: Map<String, Boolean>,
   )
 
+  private class TreeSnapshot(
+    val key: String,
+    val folders: Map<String, FolderNode>,
+  ) {
+    val createdAt = System.currentTimeMillis()
+    val children by lazy { indexDirectChildren(folders) }
+
+    @Volatile private var grantedTree: GrantedTree? = null
+
+    fun withGrants(
+      context: Context,
+      extras: List<ExtraFolder>,
+    ): TreeSnapshot {
+      if (extras.isEmpty()) return this
+      grantedTree?.let { if (extras == it.extras) return it.tree }
+      val tree = TreeSnapshot(key, withExtraFolders(context, folders, extras))
+      grantedTree = GrantedTree(extras, tree)
+      return tree
+    }
+  }
+
+  private data class GrantedTree(
+    val extras: List<ExtraFolder>,
+    val tree: TreeSnapshot,
+  )
+
   suspend fun getFoldersInDirectory(
     context: Context,
     parentPath: String,
@@ -118,7 +144,7 @@ object TreeViewScanner {
     extraFolders: List<ExtraFolder> = emptyList(),
   ): List<FolderData> =
     withContext(Dispatchers.IO) {
-      val allFolders =
+      val tree =
         getOrBuildTreeViewData(
           context = context,
           options = options,
@@ -127,13 +153,17 @@ object TreeViewScanner {
           showNewLabels = showNewLabels,
           thresholdDays = thresholdDays,
           newLabelOverrides = newLabelOverrides,
-        )
+        ).withGrants(context, extraFolders)
 
       // Recompute recursive counts after removing blacklisted branches, otherwise their
       // old parent counters leave empty phantom folders visible in Tree view.
-      val visibleFolders =
-        filterBlacklistedTree(context, withExtraFolders(context, allFolders, extraFolders), blacklistedPaths)
-      getEffectiveChildren(parentPath, indexDirectChildren(visibleFolders), maxAutoFlattenLevels)
+      val children =
+        if (blacklistedPaths.isEmpty()) {
+          tree.children
+        } else {
+          indexDirectChildren(filterBlacklistedTree(context, tree.folders, blacklistedPaths))
+        }
+      getEffectiveChildren(parentPath, children, maxAutoFlattenLevels)
         .map(::toFolderData)
         .sortedBy { it.name.lowercase(Locale.getDefault()) }
     }
@@ -150,7 +180,7 @@ object TreeViewScanner {
     extraFolders: List<ExtraFolder> = emptyList(),
   ): FolderData? =
     withContext(Dispatchers.IO) {
-      val treeFolders =
+      val tree =
         getOrBuildTreeViewData(
           context = context,
           options = options,
@@ -159,14 +189,13 @@ object TreeViewScanner {
           showNewLabels = showNewLabels,
           thresholdDays = thresholdDays,
           newLabelOverrides = newLabelOverrides,
-        )
-      val allFolders = withExtraFolders(context, treeFolders, extraFolders)
+        ).withGrants(context, extraFolders)
       val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return@withContext null
       val folderKey = storagePathKey(normalizedFolderPath) ?: return@withContext null
 
-      allFolders[folderKey]?.let { return@withContext toFolderData(it) }
+      tree.folders[folderKey]?.let { return@withContext toFolderData(it) }
 
-      val children = getEffectiveChildren(normalizedFolderPath, indexDirectChildren(allFolders))
+      val children = getEffectiveChildren(normalizedFolderPath, tree.children)
       if (children.isEmpty()) {
         return@withContext null
       }
@@ -191,7 +220,7 @@ object TreeViewScanner {
     showNewLabels: Boolean,
     thresholdDays: Int,
     newLabelOverrides: Map<String, Boolean>,
-  ): Map<String, FolderNode> =
+  ): TreeSnapshot =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
       val cacheKey =
@@ -203,8 +232,8 @@ object TreeViewScanner {
           newLabelOverrides = newLabelOverrides,
         )
 
-      cachedTreeViewData?.let { cached ->
-        if (!forceFileSystemCheck && now - cacheTimestamp < CACHE_TTL_MS && cacheOptionsKey == cacheKey) {
+      cachedTree?.let { cached ->
+        if (!forceFileSystemCheck && now - cached.createdAt < CACHE_TTL_MS && cached.key == cacheKey) {
           return@withContext cached
         }
       }
@@ -213,18 +242,13 @@ object TreeViewScanner {
       // MediaStore matches the generation it was built from, so restore it instead of walking again.
       if (!forceFileSystemCheck) {
         restoreTreeViewData(context, cacheKey)?.let { restored ->
-          cachedTreeViewData = restored
-          cacheTimestamp = now
-          cacheOptionsKey = cacheKey
-          return@withContext restored
+          return@withContext TreeSnapshot(cacheKey, restored).also { cachedTree = it }
         }
         // Played titles and overrides change the exact key without changing the scan. Show the last
         // tree built with these scan options now and rebuild the exact one in the background, so
         // reopening stays instant and the NEW badges catch up shortly after.
         restoreTreeViewData(context, baseCacheKey(options, showNewLabels, thresholdDays))?.let { stale ->
-          cachedTreeViewData = stale
-          cacheTimestamp = now
-          cacheOptionsKey = cacheKey
+          val snapshot = TreeSnapshot(cacheKey, stale).also { cachedTree = it }
           if (refreshingKeys.add(cacheKey)) {
             treeRefreshScope.launch {
               try {
@@ -245,7 +269,7 @@ object TreeViewScanner {
               }
             }
           }
-          return@withContext stale
+          return@withContext snapshot
         }
       }
 
@@ -271,7 +295,7 @@ object TreeViewScanner {
     showNewLabels: Boolean,
     thresholdDays: Int,
     newLabelOverrides: Map<String, Boolean>,
-  ): Map<String, FolderNode> {
+  ): TreeSnapshot {
     // Read before building: recording the generation afterwards would bless a MediaStore newer
     // than the data, and the next cold boot would keep a stale tree.
     val observedGeneration =
@@ -288,9 +312,7 @@ object TreeViewScanner {
         newLabelOverrides = newLabelOverrides,
       )
 
-    cachedTreeViewData = data
-    cacheTimestamp = System.currentTimeMillis()
-    cacheOptionsKey = cacheKey
+    val snapshot = TreeSnapshot(cacheKey, data).also { cachedTree = it }
     // The snapshot is only trustworthy while MediaStore still matches, so the generation that
     // describes it travels inside the payload. Both are dropped together when the library changes.
     val payload = MediaStoreGenerationGuard.withGeneration(encodeTreeViewData(data), observedGeneration)
@@ -301,7 +323,7 @@ object TreeViewScanner {
       // No generation to prove it fresh, so there is nothing worth keeping.
       TreeViewCache.clear(context)
     }
-    return data
+    return snapshot
   }
 
   /**
@@ -413,7 +435,8 @@ object TreeViewScanner {
     options: MediaScanOptions,
     showNewLabels: Boolean,
     thresholdDays: Int,
-  ): String = "${options.cacheKey}|new=$showNewLabels|days=$thresholdDays|base"
+  ): String =
+    "${options.cacheKey}|durations=${options.includeTreeFolderDurations}|new=$showNewLabels|days=$thresholdDays|base"
 
   private fun buildCacheKey(
     options: MediaScanOptions,
@@ -429,7 +452,8 @@ object TreeViewScanner {
         0
       }
 
-    return "${options.cacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash" +
+    return "${options.cacheKey}|durations=${options.includeTreeFolderDurations}" +
+      "|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash" +
       "|marks=${newLabelOverrides.hashCode()}"
   }
 
@@ -681,17 +705,20 @@ object TreeViewScanner {
       return false
     }
 
-    val identifier = PlaybackIdentity.forLocalPath(filePath)
-    if (displayName in newBadgeConfig.playedMediaTitles || identifier in newBadgeConfig.playedMediaTitles) {
-      return false
-    }
-    newBadgeConfig.newLabelOverrides[identifier]?.let { return it }
-
     val videoAgeMs = currentTimeMs - (dateModifiedSeconds * 1000L)
-    return newBadgeConfig.thresholdMillis == 0L || videoAgeMs <= newBadgeConfig.thresholdMillis
+    val withinNewWindow = newBadgeConfig.thresholdMillis == 0L || videoAgeMs <= newBadgeConfig.thresholdMillis
+    if (displayName in newBadgeConfig.playedMediaTitles) return false
+    val needsIdentity = withinNewWindow && newBadgeConfig.playedMediaTitles.isNotEmpty()
+    if (!needsIdentity && newBadgeConfig.newLabelOverrides.isEmpty()) {
+      return withinNewWindow
+    }
+
+    val identifier = PlaybackIdentity.forLocalPath(filePath)
+    if (identifier in newBadgeConfig.playedMediaTitles) return false
+    return newBadgeConfig.newLabelOverrides[identifier] ?: withinNewWindow
   }
 
-  private fun scanFileSystemRoots(
+  private suspend fun scanFileSystemRoots(
     context: Context,
     folders: MutableMap<String, FolderNode>,
     options: MediaScanOptions,
@@ -721,37 +748,41 @@ object TreeViewScanner {
           continue
         }
 
-        scanDirectoryRecursive(
-          directory = root,
-          folders = folders,
-          maxDepth = 20,
-          options = options,
-          noMediaPathFilter = noMediaPathFilter,
-          newBadgeConfig = newBadgeConfig,
-          currentTimeMs = currentTimeMs,
-        )
+        val pending = ArrayDeque<File>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+          currentCoroutineContext().ensureActive()
+          val children =
+            scanFileSystemDirectory(
+              directory = pending.removeLast(),
+              folders = folders,
+              options = options,
+              noMediaPathFilter = noMediaPathFilter,
+              newBadgeConfig = newBadgeConfig,
+              currentTimeMs = currentTimeMs,
+            )
+          pending.addAll(children.asReversed())
+        }
       }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
     } catch (e: Exception) {
       Log.e(TAG, "Filesystem tree scan error", e)
     }
   }
 
-  private fun scanDirectoryRecursive(
+  private suspend fun scanFileSystemDirectory(
     directory: File,
     folders: MutableMap<String, FolderNode>,
-    maxDepth: Int,
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
-    currentDepth: Int = 0,
-  ) {
-    if (currentDepth >= maxDepth) return
-    if (!directory.isDirectory || !directory.canRead()) return
-    if (FileFilterUtils.shouldSkipFolder(directory, options, noMediaPathFilter)) return
+  ): List<File> {
+    if (FileFilterUtils.shouldSkipFolder(directory, options, noMediaPathFilter)) return emptyList()
 
     try {
-      val files = directory.listFiles() ?: return
+      val files = directory.listFiles() ?: return emptyList()
       val mediaFiles = mutableListOf<File>()
       val mediaStats = HashMap<File, FileEntryStat>()
       // Decoding duration is the most expensive step; it used to run twice per audio file.
@@ -759,11 +790,15 @@ object TreeViewScanner {
       val subdirectories = mutableListOf<File>()
 
       for (file in files) {
+        currentCoroutineContext().ensureActive()
         try {
           val stat = readFileEntryStat(file) ?: continue
           when {
             stat.isDirectory -> {
-              if (!FileFilterUtils.shouldSkipFolder(file, options, noMediaPathFilter)) {
+              // Never follow directory links in the unbounded-depth walk.
+              if (!Files.isSymbolicLink(file.toPath()) &&
+                !FileFilterUtils.shouldSkipFolder(file, options, noMediaPathFilter)
+              ) {
                 subdirectories.add(file)
               }
             }
@@ -776,7 +811,7 @@ object TreeViewScanner {
                 if (!options.includesPath(directory.absolutePath) || !options.includesSize(stat.size)) continue
                 val isAudio = FileTypeUtils.isAudioFile(file)
                 val duration =
-                  if (isAudio || options.filtersDuration(isAudio = false)) {
+                  if (options.filtersDuration(isAudio) || (isAudio && options.includeTreeFolderDurations)) {
                     FileTypeUtils.getDurationMs(file)
                   } else {
                     0L
@@ -793,8 +828,8 @@ object TreeViewScanner {
         }
       }
 
-      val folderPath = normalizeStoragePath(directory.absolutePath) ?: return
-      val folderKey = storagePathKey(folderPath) ?: return
+      val folderPath = normalizeStoragePath(directory.absolutePath) ?: return emptyList()
+      val folderKey = storagePathKey(folderPath) ?: return emptyList()
 
       if (mediaFiles.isNotEmpty()) {
         val existingNode = folders[folderKey]
@@ -834,20 +869,12 @@ object TreeViewScanner {
         folders[folderKey]?.hasDirectSubfolders = true
       }
 
-      for (subdir in subdirectories) {
-        scanDirectoryRecursive(
-          directory = subdir,
-          folders = folders,
-          maxDepth = maxDepth,
-          options = options,
-          noMediaPathFilter = noMediaPathFilter,
-          newBadgeConfig = newBadgeConfig,
-          currentTimeMs = currentTimeMs,
-          currentDepth = currentDepth + 1,
-        )
-      }
+      return subdirectories
+    } catch (cancelled: CancellationException) {
+      throw cancelled
     } catch (e: Exception) {
       Log.w(TAG, "Error scanning: ${directory.absolutePath}", e)
+      return emptyList()
     }
   }
 
@@ -903,18 +930,20 @@ object TreeViewScanner {
   }
 
   private fun buildParentHierarchy(folders: MutableMap<String, FolderNode>) {
+    val seenParents = hashSetOf<String>()
     for (folderData in folders.values.toList()) {
       var currentPath = parentStoragePath(folderData.path)
       while (currentPath != null && currentPath != "/" && currentPath.length > 1) {
-        val currentKey = storagePathKey(currentPath) ?: break
-        folders.putIfAbsent(
-          currentKey,
+        val parentPath = currentPath
+        val currentKey = storagePathKey(parentPath) ?: break
+        if (!seenParents.add(currentKey)) break
+        folders.getOrPut(currentKey) {
           FolderNode(
-            path = currentPath,
-            name = leafStorageName(currentPath),
-          ),
-        )
-        currentPath = parentStoragePath(currentPath)
+            path = parentPath,
+            name = leafStorageName(parentPath),
+          )
+        }
+        currentPath = parentStoragePath(parentPath)
       }
     }
 
@@ -1005,13 +1034,15 @@ object TreeViewScanner {
     childIndex: Map<String, List<FolderNode>>,
     remainingLevels: Int = -1,
   ): List<FolderNode> {
-    val directChildren = getDirectChildren(parentPath, childIndex)
+    val pending = ArrayDeque<Pair<FolderNode, Int>>()
+    getDirectChildren(parentPath, childIndex).asReversed().forEach { pending.addLast(it to remainingLevels) }
     val result = mutableListOf<FolderNode>()
 
-    for (child in directChildren) {
-      if (child.isFlattened && remainingLevels != 0) {
-        val nextLevel = if (remainingLevels < 0) -1 else remainingLevels - 1
-        result += getEffectiveChildren(child.path, childIndex, nextLevel)
+    while (pending.isNotEmpty()) {
+      val (child, levels) = pending.removeLast()
+      if (child.isFlattened && levels != 0) {
+        val nextLevel = if (levels < 0) -1 else levels - 1
+        getDirectChildren(child.path, childIndex).asReversed().forEach { pending.addLast(it to nextLevel) }
       } else {
         result += child
       }
