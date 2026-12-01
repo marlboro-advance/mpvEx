@@ -3,6 +3,7 @@ name: Build Android APK
 on:
   push:
     branches:
+      - main
       - v1.2.9-base
       - feature/netflix-home-posters
   workflow_dispatch:
@@ -22,7 +23,7 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
