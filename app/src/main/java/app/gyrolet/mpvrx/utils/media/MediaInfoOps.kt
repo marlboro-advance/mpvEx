@@ -160,6 +160,8 @@ object MediaInfoOps {
         forcedStream = mi.getInfo(MediaInfo.Stream.Video, i, "Forced/String"),
         hdrFormat = mi.getInfo(MediaInfo.Stream.Video, i, "HDR_Format"),
         hdrFormatCommercial = mi.getInfo(MediaInfo.Stream.Video, i, "HDR_Format_Commercial"),
+        transferCharacteristics = mi.getInfo(MediaInfo.Stream.Video, i, "transfer_characteristics"),
+        colorPrimaries = mi.getInfo(MediaInfo.Stream.Video, i, "colour_primaries"),
         maxCLL = mi.getInfo(MediaInfo.Stream.Video, i, "MaxCLL"),
         maxFALL = mi.getInfo(MediaInfo.Stream.Video, i, "MaxFALL"),
       )
@@ -276,6 +278,8 @@ object MediaInfoOps {
     val maxCLL: String = "",
     val maxFALL: String = "",
     val hdrFormatCommercial: String = "",
+    val transferCharacteristics: String = "",
+    val colorPrimaries: String = "",
   )
 
   data class AudioStreamInfo(

@@ -34,7 +34,7 @@ internal fun MediaInfoOps.MediaInfoData.overviewBadges(
     textStreams.forEach { addAll(it.formatBadges()) }
   }.distinctBy(PlaybackFormatBadge::label)
 
-internal fun normalizeMediaInfoContainer(raw: String): String =
+private fun normalizeMediaInfoContainer(raw: String): String =
   when (raw.trim().lowercase(Locale.ROOT)) {
     "mpeg-4" -> "mp4"
     "quicktime" -> "mov"
@@ -52,8 +52,16 @@ internal fun MediaInfoOps.VideoStreamInfo.formatBadges(): List<PlaybackFormatBad
     if (w != null && h != null) add(resolutionBadge(w, h))
     val codec = normalizeMediaInfoVideoCodec(format, formatProfile, codecId)
     (videoCodecBadge(codec) ?: format.textBadge())?.let(::add)
-    addAll(hdrBadges(listOf(hdrFormat, hdrFormatCommercial).joinToString(" / ")))
-    bitDepth.reportedInt()?.takeIf { it in 1..64 }?.let { add(bitDepthBadge(it)) }
+    val depth = bitDepth.reportedInt()?.takeIf { it in 1..64 }
+    addAll(
+      hdrBadges(
+        hdrTag = "$hdrFormat / $hdrFormatCommercial",
+        transfer = transferCharacteristics,
+        primaries = colorPrimaries,
+        bitDepth = depth,
+      ),
+    )
+    depth?.let { add(bitDepthBadge(it)) }
   }
 
 internal fun normalizeMediaInfoVideoCodec(
@@ -110,15 +118,7 @@ internal fun MediaInfoOps.AudioStreamInfo.formatBadges(): List<PlaybackFormatBad
         .filter(String::isNotBlank)
         .joinToString(" / ")
     addAll(audioFormatBadges(codec, profile, additionalFeatures, title))
-    val speakers = channelLayout.trim().split(Regex("\\s+"))
-    val layout =
-      if (speakers.size > 2 && speakers.all { it.lowercase(Locale.ROOT) in MEDIAINFO_SPEAKERS }) {
-        val subs = speakers.count { it.startsWith("lfe", ignoreCase = true) }
-        "${speakers.size - subs}.$subs"
-      } else {
-        channelLayout
-      }
-    audioChannelsBadge(layout, channels.reportedInt()?.toLong())?.let(::add)
+    audioChannelsBadge(channelLayout, channels.reportedInt()?.toLong())?.let(::add)
     bitDepth.reportedInt()?.takeIf { it in 1..64 }?.let { add(bitDepthBadge(it)) }
   }
 
@@ -169,31 +169,34 @@ internal fun normalizeMediaInfoAudioCodec(
 internal fun streamFormatBadge(
   streamTypeLabel: String,
   format: String,
+  formatProfile: String,
+  codecId: String,
 ): PlaybackFormatBadge? {
   val trimmed = format.trim().takeIf { it.isNotEmpty() && !it.equals("Unknown", ignoreCase = true) } ?: return null
   return when {
     streamTypeLabel.contains("Video", ignoreCase = true) ->
-      videoCodecBadge(normalizeMediaInfoVideoCodec(trimmed))?.takeIf { it.asset != null }
+      videoCodecBadge(normalizeMediaInfoVideoCodec(trimmed, formatProfile, codecId))?.takeIf { it.asset != null }
     streamTypeLabel.contains("Audio", ignoreCase = true) ->
-      audioFormatBadges(normalizeMediaInfoAudioCodec(trimmed), trimmed, null, null)
-        .firstOrNull { it.asset != null }
+      audioFormatBadges(
+        codec = normalizeMediaInfoAudioCodec(trimmed, formatProfile, codecId),
+        profile = "$trimmed / $formatProfile",
+        metadata = null,
+        title = null,
+      ).firstOrNull { it.asset != null }
     streamTypeLabel.contains("Image", ignoreCase = true) ->
       imageFormatBadge(trimmed)
     else ->
-      subtitleFormatBadge(codec = trimmed)
+      subtitleFormatBadge(codec = trimmed, codecDescription = codecId)
   }
 }
 
 internal fun MediaInfoOps.TextStreamInfo.formatBadges(): List<PlaybackFormatBadge> {
-  val formatName = format.lowercase(Locale.ROOT)
-  val closedCaptions = formatName in setOf("eia-608", "cea-608", "eia-708", "cea-708")
-  val isSdh = hearingImpaired || SDH_TITLE.containsMatchIn(title)
   val formatBadge =
     subtitleFormatBadge(
       codec = format,
       codecDescription = listOf(codecId, codecIdInfo, muxingMode).filter(String::isNotBlank).joinToString(" "),
     )
-  val captionBadge = subtitleBadge(if (closedCaptions) formatName.replace('-', '_') else formatName, isSdh)
+  val captionBadge = subtitleBadge(format, hearingImpaired, title)
   return buildList {
     formatBadge?.let(::add)
     captionBadge?.let(::add)
@@ -210,33 +213,3 @@ private fun String.reportedInt(): Int? =
     .takeWhile { it.isDigit() || it.isWhitespace() || it == '\u00a0' || it == '\u202f' }
     .filter(Char::isDigit)
     .toIntOrNull()
-
-private val MEDIAINFO_SPEAKERS =
-  setOf(
-    "l",
-    "r",
-    "c",
-    "lfe",
-    "lfe2",
-    "ls",
-    "rs",
-    "lss",
-    "rss",
-    "lb",
-    "rb",
-    "cs",
-    "lc",
-    "rc",
-    "tfl",
-    "tfr",
-    "tfc",
-    "tbl",
-    "tbr",
-    "tbc",
-    "tcl",
-    "tcr",
-    "tc",
-    "lrs",
-    "rrs",
-  )
-private val SDH_TITLE = Regex("""\bSDH\b""", RegexOption.IGNORE_CASE)

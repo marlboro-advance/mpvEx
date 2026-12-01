@@ -113,14 +113,28 @@ private fun readPlaybackFormatBadges(
 ): PlaybackBadgeSnapshot? {
   val video = media.node("current-tracks/video")?.asMap().orEmpty()
   val videoTrackId = video["id"]?.asInt() ?: return null
-  if (videoTrackId <= 0L || video.flag("albumart") || video.flag("image")) return null
+  if (videoTrackId <= 0L || video.flag("albumart")) return null
 
+  val filename = media.string("filename")
+  val audio = media.node("current-tracks/audio")?.asMap().orEmpty()
+  val hasAudio = (audio["id"]?.asInt() ?: 0L) > 0L
+  if (video.flag("image") || item.mimeType?.startsWith("image/", ignoreCase = true) == true) {
+    if (hasAudio) return null
+    val codec = video.text("codec")
+    val badge =
+      sequenceOf(
+        item.mimeType,
+        filename?.fileExtension(),
+        item.title?.fileExtension(),
+        item.originalUri.fileExtension(),
+        if (codec == "mjpeg") "jpeg" else codec,
+      ).firstNotNullOfOrNull(::imageFormatBadge)
+    return PlaybackBadgeSnapshot(listOfNotNull(badge), null)
+  }
   val videoParams = media.node("video-params")?.asMap().orEmpty()
   val decodedVideo = media.node("video-dec-params")?.asMap() ?: videoParams
-  val audio = media.node("current-tracks/audio")?.asMap().orEmpty()
   val decodedAudio = media.node("audio-params")?.asMap().orEmpty()
   val subtitle = media.node("current-tracks/sub")?.asMap().orEmpty()
-  val filename = media.string("filename")
   val dimensions =
     decodedVideo.dimensions("w", "h")
       ?: video.dimensions("demux-w", "demux-h")
@@ -144,9 +158,10 @@ private fun readPlaybackFormatBadges(
           filename,
           item.title,
           item.networkSource?.relativePath?.substringAfterLast('/'),
+          item.originalUri.substringAfterLast('/'),
         )
       // Video badges first (source/container, resolution, codec, HDR/IMAX, bit depth, 3D),
-      // then Audio badges (format, channels, AD), then Subtitles.
+      // then Audio badges (format, channels, bit depth, AD), then Subtitles.
       source?.let(::add)
       dimensions?.let { (width, height) -> add(resolutionBadge(width, height)) }
       videoCodecBadge(video.text("codec"))?.let(::add)
@@ -157,7 +172,7 @@ private fun readPlaybackFormatBadges(
       if (decodedVideo.text("stereo-in").orEmpty().lowercase(Locale.ROOT) in STEREOSCOPIC_MODES) {
         add(PlaybackFormatBadge("3D", "symbols/3d.svg", BadgeArtwork.Original))
       }
-      if ((audio["id"]?.asInt() ?: 0L) > 0L) {
+      if (hasAudio) {
         val audioCodec = audio.text("codec")
         val audioProfile = audio.text("codec-profile") ?: media.string("current-tracks/audio/codec-profile")
         val audioTags = audio["metadata"].formatTags(AUDIO_FORMAT_METADATA_FIELDS)
@@ -166,10 +181,20 @@ private fun readPlaybackFormatBadges(
           audio.text("demux-channels") ?: decodedAudio.text("channels"),
           audio["demux-channel-count"]?.asInt() ?: decodedAudio["channel-count"]?.asInt(),
         )?.let(::add)
+        resolveAudioFormatInfo(
+          codec = audioCodec,
+          profile = audioProfile,
+          sampleRate = null,
+          bitsPerSample = null,
+          bitrate = null,
+          trackMetadata = audio["metadata"]?.asMap()?.mapValues { (_, value) -> value.asString() },
+        )?.sourceBitDepth?.let { add(bitDepthBadge(it)) }
+        if (audio.flag("visual-impaired")) add(PlaybackFormatBadge("AD", "symbols/ad.svg"))
       }
-      if (audio.flag("visual-impaired")) add(PlaybackFormatBadge("AD", "symbols/ad.svg"))
-      subtitleBadge(subtitle.text("codec"), subtitle.flag("hearing-impaired"))?.let(::add)
-    }
+      val subtitleCodec = subtitle.text("codec")
+      subtitleFormatBadge(subtitleCodec, subtitle.text("codec-desc"), subtitle.text("external-filename"))?.let(::add)
+      subtitleBadge(subtitleCodec, subtitle.flag("hearing-impaired"), subtitle.text("title"))?.let(::add)
+    }.distinctBy(PlaybackFormatBadge::label)
   return PlaybackBadgeSnapshot(badges, videoTrackId.takeIf { rangeBadges.any { it.label == HDR10_PLUS_LABEL } })
 }
 
@@ -350,10 +375,12 @@ internal fun bitDepthBadge(depth: Int): PlaybackFormatBadge {
 internal fun subtitleBadge(
   codec: String?,
   hearingImpaired: Boolean,
+  title: String?,
 ): PlaybackFormatBadge? =
   when {
-    codec.orEmpty().lowercase(Locale.ROOT) in CAPTION_CODECS -> PlaybackFormatBadge("CC", "symbols/cc.svg")
-    hearingImpaired -> PlaybackFormatBadge("SDH", "symbols/sdh.svg")
+    codec.orEmpty().trim().lowercase(Locale.ROOT).replace('-', '_') in CAPTION_CODECS ->
+      PlaybackFormatBadge("CC", "symbols/cc.svg")
+    hearingImpaired || SDH_TITLE.containsMatchIn(title.orEmpty()) -> PlaybackFormatBadge("SDH", "symbols/sdh.svg")
     else -> null
   }
 
@@ -637,11 +664,14 @@ internal fun hdrBadges(
 ): List<PlaybackFormatBadge> =
   buildList {
     val tag = hdrTag.orEmpty()
+    val transferName = transfer.trim().lowercase(Locale.ROOT)
+    val isPq = transferName in PQ_TRANSFERS
+    val isBt2020 = primaries?.trim().equals("bt.2020", ignoreCase = true)
     // A file has one base dynamic range. Resolve the most specific format first, then
     // suppress every less specific tag so HDR10+ never also produces an HDR/HDR10 badge.
     val hasDolbyVision = isDolbyVision || DOLBY_VISION_TAG.containsMatchIn(tag)
     val hasHdr10Plus = isHdr10Plus || HDR10_PLUS_TAG.containsMatchIn(tag)
-    val hasHlg = transfer in HLG_TRANSFERS || HLG_TAG.containsMatchIn(tag)
+    val hasHlg = transferName in HLG_TRANSFERS || HLG_TAG.containsMatchIn(tag)
     if (hasDolbyVision) {
       add(PlaybackFormatBadge("Dolby Vision", "symbols/dolby-vision.svg"))
     }
@@ -669,7 +699,7 @@ internal fun hdrBadges(
     if (!hasDolbyVision && !hasHdr10Plus && !hasHlg) {
       // Non-HDR video is SDR by default, so omit SDR and show only active HDR formats.
       when {
-        HDR10_TAG.containsMatchIn(tag) || transfer in PQ_TRANSFERS && primaries == "bt.2020" && bitDepth == 10 ->
+        HDR10_TAG.containsMatchIn(tag) || isPq && isBt2020 && bitDepth == 10 ->
           add(
             PlaybackFormatBadge(
               "HDR10",
@@ -678,7 +708,7 @@ internal fun hdrBadges(
               darkTintArgb = 0xFFFFD56B,
             ),
           )
-        transfer in PQ_TRANSFERS || HDR_TAG.containsMatchIn(tag) ->
+        isPq || HDR_TAG.containsMatchIn(tag) ->
           add(
             PlaybackFormatBadge(
               "HDR",
@@ -996,14 +1026,16 @@ internal fun audioChannelsBadge(
   count: Long?,
 ): PlaybackFormatBadge? {
   val layoutName = layout.orEmpty().trim().lowercase(Locale.ROOT)
-  val speakers = layoutName.split('-', '+').filter(String::isNotBlank)
+  val speakers = layoutName.split(SPEAKER_SEPARATOR).filter(String::isNotBlank)
   val label =
     CHANNEL_LAYOUT.find(layoutName)?.value ?: when {
-      count == 1L || layoutName == "mono" || layoutName == "fc" -> "1.0"
+      count == 1L || layoutName == "mono" || layoutName == "fc" || layoutName == "c" -> "1.0"
       count == 2L || layoutName == "stereo" -> "2.0"
-      speakers.size >= 3 && speakers.all { it in SPEAKER_POSITIONS } -> {
+      speakers.size >= 2 && speakers.all { it in SPEAKER_POSITIONS } -> {
         val subwoofers = speakers.count { it == "lfe" || it == "lfe2" }
-        "${speakers.size - subwoofers}.$subwoofers"
+        val heights = speakers.count { it in HEIGHT_SPEAKER_POSITIONS }
+        val bed = speakers.size - subwoofers - heights
+        if (heights > 0) "$bed.$subwoofers.$heights" else "$bed.$subwoofers"
       }
       count != null && count in 3L..64L -> "$count ch"
       else -> return null
@@ -1042,6 +1074,9 @@ internal fun sourceBadge(
   val extension = names.firstNotNullOfOrNull { it.fileExtension().takeIf(String::isNotBlank) }
   val isMatroska = "matroska" in formats || "mkv" in formats
   val isWebM = "webm" in formats
+  val isMov = "mov" in formats || "quicktime" in formats
+  val isMp4 = formats.any { it in MP4_FORMATS }
+  val is3gp = formats.any { it in THREE_GP_FORMATS }
   return when {
     (isMatroska || isWebM) && extension == "webm" || isWebM && !isMatroska ->
       PlaybackFormatBadge(
@@ -1057,43 +1092,31 @@ internal fun sourceBadge(
         BadgeArtwork.Original,
         darkAsset = "codecs/matroska-dark.svg",
       )
-    "mov" in formats || "quicktime" in formats ->
-      PlaybackFormatBadge(
-        "MOV",
-        "codecs/mov.svg",
-        lightTintArgb = 0xFF3E63A8,
-        darkTintArgb = 0xFF8EB8FF,
-      )
-    "3gp" in formats || "3gpp" in formats ->
-      PlaybackFormatBadge(
-        "3GP",
-        "codecs/3gp.svg",
-        BadgeArtwork.Original,
-        darkAsset = "codecs/3gp-dark.svg",
-      )
-    "mp4" in formats || "m4v" in formats || "m4a" in formats ->
-      when (extension) {
-        "mov" ->
+    isMov || isMp4 || is3gp ->
+      // mpv can report the same comma-separated demuxer names for all three containers.
+      when {
+        extension == "mov" || extension == "qt" || isMov && !isMp4 && !is3gp ->
           PlaybackFormatBadge(
             "MOV",
             "codecs/mov.svg",
             lightTintArgb = 0xFF3E63A8,
             darkTintArgb = 0xFF8EB8FF,
           )
-        "3gp", "3g2" ->
+        extension in THREE_GP_FORMATS || is3gp && !isMp4 && !isMov ->
           PlaybackFormatBadge(
             "3GP",
             "codecs/3gp.svg",
             BadgeArtwork.Original,
             darkAsset = "codecs/3gp-dark.svg",
           )
-        else ->
+        extension in MP4_FORMATS || isMp4 && !isMov && !is3gp ->
           PlaybackFormatBadge(
             "MP4",
             "codecs/mp4.svg",
             lightTintArgb = 0xFF0A66C2,
             darkTintArgb = 0xFF6BB7FF,
           )
+        else -> null
       }
     "ogg" in formats || "ogv" in formats || "oga" in formats ->
       PlaybackFormatBadge(
@@ -1337,8 +1360,8 @@ private val AUDIO_FORMAT_METADATA_FIELDS =
   )
 private val HDR_SCENE_RETRY_DELAYS = listOf(150L, 350L, 750L, 1_500L)
 private val HDR10_PLUS_SCENE_FIELDS = listOf("scene-max-r", "scene-max-g", "scene-max-b", "scene-avg")
-private val PQ_TRANSFERS = setOf("pq", "smpte2084", "smpte-st-2084")
-private val HLG_TRANSFERS = setOf("hlg", "arib-std-b67")
+private val PQ_TRANSFERS = setOf("pq", "smpte2084", "smpte-st-2084", "smpte st 2084")
+private val HLG_TRANSFERS = setOf("hlg", "arib-std-b67", "arib std-b67")
 private val DOLBY_VISION_TAG =
   Regex("""\bdolby[ ._-]*vision\b|\bdovi(?=\b|with)|\bdv(?:he|h1)\.\d{2}\b""", RegexOption.IGNORE_CASE)
 private val HDR10_PLUS_TAG =
@@ -1377,6 +1400,7 @@ private val STEREOSCOPIC_MODES =
     "mr",
   )
 private val CAPTION_CODECS = setOf("eia_608", "eia_708", "cea_608", "cea_708")
+private val SDH_TITLE = Regex("""\bSDH\b""", RegexOption.IGNORE_CASE)
 private val TECHNICAL_NAME = Regex("[A-Za-z0-9_+.-]{1,18}")
 private val EAC3_JOC_CODECS = setOf("eac3-joc", "eac3_joc", "e-ac-3-joc", "eac3joc")
 private val ATMOS_CARRIER_CODECS = setOf("eac3", "e-ac-3", "truehd", "ac4")
@@ -1386,30 +1410,45 @@ private val DTS_X_IMAX = Regex("""\bdts[ :_-]?x[ ._-]+imax\b""", RegexOption.IGN
 private val NEGATED_AUDIO_FEATURE =
   Regex("""\b(?:no|non|not|without)[ ._-]+(?:dolby[ ._-]+)?(?:atmos|joc|dts[ :_-]?x)\b""", RegexOption.IGNORE_CASE)
 private val CHANNEL_LAYOUT = Regex("""^\d{1,2}\.\d(?:\.\d{1,2})?(?=\(|\s|$)""")
+private val SPEAKER_SEPARATOR = Regex("""[\s+-]+""")
+private val HEIGHT_SPEAKER_POSITIONS =
+  setOf("tc", "tfl", "tfc", "tfr", "tbl", "tbc", "tbr", "tsl", "tsr", "tcl", "tcr")
 private val SPEAKER_POSITIONS =
-  setOf(
-    "fl",
-    "fr",
-    "fc",
-    "lfe",
-    "lfe2",
-    "bl",
-    "br",
-    "bc",
-    "sl",
-    "sr",
-    "flc",
-    "frc",
-    "tc",
-    "tfl",
-    "tfc",
-    "tfr",
-    "tbl",
-    "tbc",
-    "tbr",
-    "tsl",
-    "tsr",
-  )
+  HEIGHT_SPEAKER_POSITIONS +
+    setOf(
+      "fl",
+      "fr",
+      "fc",
+      "lfe",
+      "lfe2",
+      "bl",
+      "br",
+      "bc",
+      "sl",
+      "sr",
+      "flc",
+      "frc",
+      "wl",
+      "wr",
+      "l",
+      "r",
+      "c",
+      "ls",
+      "rs",
+      "lss",
+      "rss",
+      "lb",
+      "rb",
+      "cs",
+      "lc",
+      "rc",
+      "lrs",
+      "rrs",
+      "lw",
+      "rw",
+    )
+private val MP4_FORMATS = setOf("mp4", "m4v", "m4a")
+private val THREE_GP_FORMATS = setOf("3gp", "3gpp", "3g2")
 private val RESOLUTION_ASSETS =
   setOf(
     "4320p",

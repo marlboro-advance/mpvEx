@@ -109,7 +109,6 @@ import app.gyrolet.mpvrx.ui.player.controls.components.MediaFormatBadges
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.imageFormatBadge
 import app.gyrolet.mpvrx.ui.player.resolveLocalPath
-import app.gyrolet.mpvrx.ui.player.sourceBadge
 import app.gyrolet.mpvrx.ui.theme.AppConnectedControlShapeTokens
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
@@ -902,11 +901,6 @@ internal object MediaInfoDetails {
       remember(mediaInfo, fileName, imageFormatName) {
         mediaInfo.overviewBadges(fileName, imageFormat = imageFormatName)
       }
-    val heroFormatBadge =
-      remember(formatLabel, fileName, imageFormatName) {
-        imageFormatBadge(imageFormatName ?: formatLabel)
-          ?: sourceBadge(normalizeMediaInfoContainer(formatLabel), fileName)
-      }
     val heroChips =
       remember(mediaInfo, sections, imageFormatName) {
         buildList {
@@ -927,7 +921,6 @@ internal object MediaInfoDetails {
           .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Strong, readable Material Expressive hero anchored by the detected media type.
       ExpressiveInfoCard(
         modifier = Modifier.fillMaxWidth(),
         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
@@ -955,52 +948,17 @@ internal object MediaInfoDetails {
               )
             }
           }
-          Column(
+          Text(
+            text = fileName,
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            val heroPillBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-            Surface(
-              shape = MaterialTheme.shapes.small,
-              color = heroPillBg,
-              contentColor = MaterialTheme.colorScheme.primary,
-            ) {
-              if (heroFormatBadge?.asset != null) {
-                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
-                  FormatBadge(
-                    badge = heroFormatBadge,
-                    logoHeight = 16.dp,
-                    foreground = MaterialTheme.colorScheme.primary,
-                    darkBackground = MaterialTheme.colorScheme.surface.luminance() < 0.45f,
-                    colorize = colorizeBadges,
-                  )
-                }
-              } else {
-                Text(
-                  text = formatLabel.uppercase(),
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-              }
-            }
-            Text(
-              text = fileName,
-              style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
       }
 
-      if (playbackSnapshot) {
-        Text(
-          text = stringResource(R.string.media_info_playback_snapshot),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
       if (formatBadges.isNotEmpty()) {
         val background = MaterialTheme.colorScheme.surfaceContainerLow
         Surface(shape = MaterialTheme.shapes.large, color = background) {
@@ -1012,6 +970,13 @@ internal object MediaInfoDetails {
             rowSpacing = 8.dp,
           )
         }
+      }
+      if (playbackSnapshot) {
+        Text(
+          text = stringResource(R.string.media_info_playback_snapshot),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
       if (heroChips.isNotEmpty()) {
         HeroChipRow(heroChips)
@@ -1507,9 +1472,10 @@ internal object MediaInfoDetails {
     ) {
       header?.invoke()
       sections.forEachIndexed { index, section ->
-        val format =
-          section.properties.firstOrNull { it.first.equals("Format", ignoreCase = true) }?.second ?: "Unknown"
-        val language = section.properties.firstOrNull { it.first.equals("Language", ignoreCase = true) }?.second
+        fun value(key: String) = section.properties.firstOrNull { it.first.equals(key, ignoreCase = true) }?.second
+
+        val format = value("Format") ?: "Unknown"
+        val language = value("Language")
 
         val badgeLabel = if (language != null) "$format ($language)" else format
 
@@ -1544,7 +1510,13 @@ internal object MediaInfoDetails {
         StreamCard(
           title = "$streamTypeLabel #${index + 1}",
           badge = badgeLabel,
-          formatBadge = streamFormatBadge(streamTypeLabel, format),
+          formatBadge =
+            streamFormatBadge(
+              streamTypeLabel,
+              format,
+              formatProfile = value("Format profile").orEmpty(),
+              codecId = value("Codec ID").orEmpty(),
+            ),
           language = language,
           icon = icon,
           headerBgColor = headerBgColor,
