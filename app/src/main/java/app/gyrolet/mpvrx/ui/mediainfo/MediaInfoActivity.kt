@@ -96,9 +96,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.gyrolet.mpvrx.R
+import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.components.ConnectedInfoStatCard
+import app.gyrolet.mpvrx.ui.browser.dialogs.VideoCompressorOverlay
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
@@ -175,7 +177,9 @@ class MediaInfoActivity : AppCompatActivity() {
     val fallbackTitle = stringResource(R.string.ui_media_info)
     var fileName by remember { mutableStateOf(fallbackTitle) }
     var fileUri by remember { mutableStateOf<Uri?>(null) }
+    var localPath by remember { mutableStateOf<String?>(null) }
     var report by remember { mutableStateOf<MediaInfoOps.Report?>(null) }
+    var compressorOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
       val uri =
@@ -203,6 +207,7 @@ class MediaInfoActivity : AppCompatActivity() {
 
       fileUri = uri
       fileName = mediaInfoDisplayName(context, uri, fallbackTitle)
+      localPath = withContext(Dispatchers.IO) { runCatching { uri.resolveLocalPath(context) }.getOrNull() }
       MediaInfoOps
         .getMediaInfoReport(context, uri, fileName)
         .onSuccess { report = it }
@@ -245,6 +250,24 @@ class MediaInfoActivity : AppCompatActivity() {
           actions = {
             if (loaded != null) {
               Row(modifier = Modifier.padding(end = 12.dp)) {
+                if (fileUri != null && loaded.data.videoStreams.isNotEmpty()) {
+                  FilledTonalIconButton(
+                    onClick = { compressorOpen = true },
+                    colors =
+                      IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                      ),
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.FitScreen,
+                      contentDescription = stringResource(R.string.ui_compressor),
+                    )
+                  }
+
+                  Spacer(modifier = Modifier.width(8.dp))
+                }
+
                 FilledTonalIconButton(
                   onClick = {
                     scope.launch {
@@ -311,7 +334,51 @@ class MediaInfoActivity : AppCompatActivity() {
         }
       }
     }
+
+    val compressUri = fileUri
+    if (compressorOpen && compressUri != null) {
+      val video =
+        remember(compressUri, fileName, localPath) {
+          externalVideo(compressUri, fileName, localPath, contentResolver.getType(compressUri))
+        }
+      VideoCompressorOverlay(
+        isOpen = true,
+        videos = listOf(video),
+        onDismiss = { compressorOpen = false },
+      )
+    }
   }
+
+  /**
+   * A file opened from another app has no media library row; the compressor reads size, resolution
+   * and duration from the uri itself. Without a local path it saves to Movies/Compressor.
+   */
+  private fun externalVideo(
+    uri: Uri,
+    displayName: String,
+    path: String?,
+    mimeType: String?,
+  ): Video =
+    Video(
+      id = uri.hashCode().toLong(),
+      title = displayName.substringBeforeLast('.'),
+      displayName = displayName,
+      path = path.orEmpty(),
+      uri = uri,
+      duration = 0L,
+      durationFormatted = "",
+      size = 0L,
+      sizeFormatted = "",
+      dateModified = 0L,
+      dateAdded = 0L,
+      mimeType = mimeType ?: "video/*",
+      bucketId = "",
+      bucketDisplayName = "",
+      width = 0,
+      height = 0,
+      fps = 0f,
+      resolution = "",
+    )
 
   private suspend fun shareMediaInfo(
     content: String,

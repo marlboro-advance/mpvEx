@@ -806,6 +806,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
       itemCount = selectionManager.selectedCount,
       isOpen = deleteDialogOpen.value,
       itemType = if (mediaType == MediaLibraryType.Audio) "audio file" else "video",
+      itemNames = selectionManager.getSelectedItems().map { it.displayName },
       itemPaths = selectionManager.getSelectedItems().map { it.uri.toString() },
       totalSizeBytes = selectionManager.getSelectedItems().sumOf { it.size.coerceAtLeast(0L) }.takeIf { it > 0L },
     )

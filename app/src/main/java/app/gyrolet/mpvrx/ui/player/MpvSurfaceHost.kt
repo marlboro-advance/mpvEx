@@ -5,9 +5,17 @@
 package app.gyrolet.mpvrx.ui.player
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
+import android.view.PixelCopy
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -34,8 +42,12 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import `is`.xyz.mpv.MPVNode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 /**
  * HDR stays on a native SurfaceView: Android tone-maps TextureView content into the app window's
@@ -195,6 +207,81 @@ abstract class MpvSurfaceHost(
     val rect = videoRect ?: return null
     if (measuredWidth <= 0 || measuredHeight <= 0) return null
     return rect.scaledTo(measuredWidth, measuredHeight).takeIf { it.width() > 0 && it.height() > 0 }
+  }
+
+  /**
+   * mpv cannot take screenshots on vo=mediacodec_embed, so copy the frame MediaCodec last queued to
+   * the video Surface at [width]x[height] (the video's native size, so no black bars). With
+   * [includeOverlay] the subtitle/OSD layer over the picture is drawn on top.
+   */
+  internal suspend fun captureDirectVideoFrame(
+    width: Int,
+    height: Int,
+    includeOverlay: Boolean,
+  ): Bitmap? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || width <= 0 || height <= 0) return null
+    val surface = renderSurface?.takeIf { it.isValid } ?: return null
+    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val result =
+      suspendCancellableCoroutine { continuation ->
+        try {
+          PixelCopy.request(
+            surface,
+            frame,
+            { copyResult -> if (continuation.isActive) continuation.resume(copyResult) },
+            Handler(Looper.getMainLooper()),
+          )
+        } catch (_: IllegalArgumentException) {
+          if (continuation.isActive) continuation.resume(PixelCopy.ERROR_SOURCE_INVALID)
+        }
+      }
+    if (result != PixelCopy.SUCCESS) {
+      frame.recycle()
+      return null
+    }
+    if (includeOverlay) withContext(Dispatchers.Main) { drawOsdOverlay(frame) }
+    return frame
+  }
+
+  // TextureView.getBitmap must run on the UI thread.
+  private fun drawOsdOverlay(frame: Bitmap) {
+    val layer = osdLayer?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return
+    if (width <= 0 || height <= 0) return
+    val overlay = layer.bitmap ?: return
+    try {
+      val hostLocation = IntArray(2).also(::getLocationInWindow)
+      val layerLocation = IntArray(2).also(layer::getLocationInWindow)
+      val picture = videoBounds() ?: Rect(0, 0, width, height)
+      val source =
+        Rect(picture).apply {
+          offset(hostLocation[0] - layerLocation[0], hostLocation[1] - layerLocation[1])
+        }
+      if (!source.intersect(0, 0, layer.width, layer.height)) return
+      val scaleX = overlay.width.toFloat() / layer.width
+      val scaleY = overlay.height.toFloat() / layer.height
+      val scaledSource =
+        Rect(
+          (source.left * scaleX).toInt(),
+          (source.top * scaleY).toInt(),
+          (source.right * scaleX).toInt(),
+          (source.bottom * scaleY).toInt(),
+        )
+      // Map the visible part of the picture back onto the full-resolution frame.
+      val frameScaleX = frame.width.toFloat() / picture.width()
+      val frameScaleY = frame.height.toFloat() / picture.height()
+      val pictureInLayerLeft = picture.left + hostLocation[0] - layerLocation[0]
+      val pictureInLayerTop = picture.top + hostLocation[1] - layerLocation[1]
+      val destination =
+        RectF(
+          (source.left - pictureInLayerLeft) * frameScaleX,
+          (source.top - pictureInLayerTop) * frameScaleY,
+          (source.right - pictureInLayerLeft) * frameScaleX,
+          (source.bottom - pictureInLayerTop) * frameScaleY,
+        )
+      Canvas(frame).drawBitmap(overlay, scaledSource, destination, Paint(Paint.FILTER_BITMAP_FLAG))
+    } finally {
+      overlay.recycle()
+    }
   }
 
   internal fun ambientCaptureBounds(picture: MpvVideoRect): Rect? {

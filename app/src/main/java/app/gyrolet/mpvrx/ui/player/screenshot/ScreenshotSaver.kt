@@ -11,6 +11,7 @@ package app.gyrolet.mpvrx.ui.player.screenshot
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
@@ -19,7 +20,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
+import app.gyrolet.mpvrx.ui.player.MediaCodecEmbed
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
+import app.gyrolet.mpvrx.ui.player.PlayerActivity
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -101,9 +104,19 @@ object ScreenshotSaver {
             positionSeconds = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0,
           )
         val tempFile =
-          captureNative(context, settings, includeSubtitles)
-            ?: captureWithAndroidFallback(context, settings, includeSubtitles)
-            ?: error("mpv does not support ${settings.format.title} format on this device")
+          if (MediaCodecEmbed.isActive()) {
+            captureDirectOutput(
+              context = context,
+              extension = settings.format.extension,
+              compressFormat = settings.compressFormat(),
+              quality = settings.compressQuality(),
+              includeSubtitles = includeSubtitles,
+            ) ?: throw FrameCaptureUnavailableException()
+          } else {
+            captureNative(context, settings, includeSubtitles)
+              ?: captureWithAndroidFallback(context, settings, includeSubtitles)
+              ?: error("mpv does not support ${settings.format.title} format on this device")
+          }
 
         saveToPictures(context, tempFile, displayName, settings.format).also {
           tempFile.delete()
@@ -138,8 +151,17 @@ object ScreenshotSaver {
             positionSeconds = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0,
           )
         val tempFile =
-          captureLosslessPng(context, includeSubtitles)
-            ?: throw FrameCaptureUnavailableException()
+          if (MediaCodecEmbed.isActive()) {
+            captureDirectOutput(
+              context = context,
+              extension = ScreenshotFormat.PNG.extension,
+              compressFormat = Bitmap.CompressFormat.PNG,
+              quality = 100,
+              includeSubtitles = includeSubtitles,
+            )
+          } else {
+            captureLosslessPng(context, includeSubtitles)
+          } ?: throw FrameCaptureUnavailableException()
 
         saveToPictures(context, tempFile, displayName, ScreenshotFormat.PNG).also {
           tempFile.delete()
@@ -232,6 +254,52 @@ object ScreenshotSaver {
     applyMpvScreenshotOptions(settings)
     return output.takeIf { it.exists() && it.length() > 0L }
   }
+
+  /**
+   * vo=mediacodec_embed (MediaCodec embed setting, Dolby Vision passthrough) has no mpv screenshot
+   * support, so the frame is copied from the video Surface at the video's native size instead.
+   */
+  private suspend fun captureDirectOutput(
+    context: Context,
+    extension: String,
+    compressFormat: Bitmap.CompressFormat,
+    quality: Int,
+    includeSubtitles: Boolean,
+  ): File? {
+    val host = context.findPlayerActivity()?.player ?: return null
+    val (width, height) = nativeVideoSize() ?: (host.width to host.height)
+    val bitmap = host.captureDirectVideoFrame(width, height, includeSubtitles) ?: return null
+    val output = File(context.cacheDir, "mpvrx_snapshot_direct.$extension")
+    output.delete()
+    try {
+      output.outputStream().use { stream ->
+        if (!bitmap.compress(compressFormat, quality, stream)) return null
+      }
+    } finally {
+      bitmap.recycle()
+    }
+    return output.takeIf { it.exists() && it.length() > 0L }
+  }
+
+  private fun nativeVideoSize(): Pair<Int, Int>? {
+    val width =
+      PlaybackSession.getPropertyInt("video-params/dw")?.takeIf { it > 0 }
+        ?: PlaybackSession.getPropertyInt("width")?.takeIf { it > 0 }
+        ?: return null
+    val height =
+      PlaybackSession.getPropertyInt("video-params/dh")?.takeIf { it > 0 }
+        ?: PlaybackSession.getPropertyInt("height")?.takeIf { it > 0 }
+        ?: return null
+    val rotate = PlaybackSession.getPropertyInt("video-params/rotate") ?: 0
+    return if (rotate % 180 != 0) height to width else width to height
+  }
+
+  private tailrec fun Context.findPlayerActivity(): PlayerActivity? =
+    when (this) {
+      is PlayerActivity -> this
+      is ContextWrapper -> baseContext.findPlayerActivity()
+      else -> null
+    }
 
   @Suppress("DEPRECATION")
   private fun ScreenshotSettings.compressFormat(): Bitmap.CompressFormat =
