@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,15 +36,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.marlboroadvance.mpvex.presentation.Screen
-import app.marlboroadvance.mpvex.ui.browser.folderlist.FolderListScreen
+import app.marlboroadvance.mpvex.ui.browser.home.HomePosterScreen
 import app.marlboroadvance.mpvex.ui.browser.networkstreaming.NetworkStreamingScreen
 import app.marlboroadvance.mpvex.ui.browser.playlist.PlaylistScreen
 import app.marlboroadvance.mpvex.ui.browser.recentlyplayed.RecentlyPlayedScreen
-import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,10 +51,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 object MainScreen : Screen {
-  // Use a companion object to store state more persistently
   private var persistentSelectedTab: Int = 0
 
-  // Reactive shared state that can be updated by FileSystemBrowserScreen / selection handlers
   private val _isInSelectionMode = MutableStateFlow(false)
   val isInSelectionMode: StateFlow<Boolean> = _isInSelectionMode.asStateFlow()
 
@@ -66,36 +64,18 @@ object MainScreen : Screen {
 
   private val _isPermissionDenied = MutableStateFlow(false)
 
-  /**
-   * Update selection state and navigation bar visibility
-   * This method should be called whenever selection changes
-   */
-  fun updateSelectionState(
-    isInSelectionMode: Boolean,
-    isOnlyVideosSelected: Boolean,
-    selectionManager: Any?
-  ) {
+  fun updateSelectionState(isInSelectionMode: Boolean, isOnlyVideosSelected: Boolean, selectionManager: Any?) {
     _isInSelectionMode.value = isInSelectionMode
     _sharedVideoSelectionManager.value = selectionManager
-    // Only hide navigation bar when videos are selected AND in selection mode
     _shouldHideNavigationBar.value = isInSelectionMode && isOnlyVideosSelected
   }
 
-  /**
-   * Update permission state to control FAB visibility
-   */
   fun updatePermissionState(isDenied: Boolean) {
     _isPermissionDenied.value = isDenied
   }
 
-  /**
-   * Get current permission denied state
-   */
   fun getPermissionDeniedState(): Boolean = _isPermissionDenied.value
 
-  /**
-   * Update bottom navigation bar visibility based on floating bottom bar state
-   */
   fun updateBottomBarVisibility(shouldShow: Boolean) {
     _shouldHideNavigationBar.value = !shouldShow
   }
@@ -103,145 +83,91 @@ object MainScreen : Screen {
   @Composable
   @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
   override fun Content() {
-    var selectedTab by remember {
-      mutableIntStateOf(persistentSelectedTab)
-    }
-
-    val context = LocalContext.current
+    var selectedTab by remember { mutableIntStateOf(persistentSelectedTab) }
     val density = LocalDensity.current
-
     val hideNavigationBar by _shouldHideNavigationBar.collectAsState()
 
-    // Update persistent state whenever tab changes
     LaunchedEffect(selectedTab) {
       persistentSelectedTab = selectedTab
     }
 
-    // Scaffold with bottom navigation bar
     Scaffold(
       modifier = Modifier.fillMaxSize(),
       bottomBar = {
-        // Animated bottom navigation bar with slide animations
         AnimatedVisibility(
           visible = !hideNavigationBar,
           enter = slideInVertically(
             animationSpec = tween(durationMillis = 300),
-            initialOffsetY = { fullHeight -> fullHeight }
+            initialOffsetY = { fullHeight -> fullHeight },
           ),
           exit = slideOutVertically(
             animationSpec = tween(durationMillis = 300),
-            targetOffsetY = { fullHeight -> fullHeight }
-          )
+            targetOffsetY = { fullHeight -> fullHeight },
+          ),
         ) {
           NavigationBar(
-            modifier = Modifier
-              .clip(
-                RoundedCornerShape(
-                  topStart = 28.dp,
-                  topEnd = 28.dp,
-                  bottomStart = 0.dp,
-                  bottomEnd = 0.dp
-                )
-              )
+            modifier = Modifier.clip(
+              RoundedCornerShape(
+                topStart = 28.dp,
+                topEnd = 28.dp,
+                bottomStart = 0.dp,
+                bottomEnd = 0.dp,
+              ),
+            ),
           ) {
             NavigationBarItem(
               icon = { Icon(Icons.Filled.Home, contentDescription = "Home") },
               label = { Text("Home") },
               selected = selectedTab == 0,
-              onClick = { selectedTab = 0 }
+              onClick = { selectedTab = 0 },
             )
             NavigationBarItem(
               icon = { Icon(Icons.Filled.History, contentDescription = "Recents") },
               label = { Text("Recents") },
               selected = selectedTab == 1,
-              onClick = { selectedTab = 1 }
+              onClick = { selectedTab = 1 },
             )
             NavigationBarItem(
               icon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Playlists") },
               label = { Text("Playlists") },
               selected = selectedTab == 2,
-              onClick = { selectedTab = 2 }
+              onClick = { selectedTab = 2 },
             )
             NavigationBarItem(
               icon = { Icon(Icons.Filled.Language, contentDescription = "Network") },
               label = { Text("Network") },
               selected = selectedTab == 3,
-              onClick = { selectedTab = 3 }
+              onClick = { selectedTab = 3 },
             )
           }
         }
-      }
-    ) { paddingValues ->
+      },
+    ) { _ ->
       Box(modifier = Modifier.fillMaxSize()) {
-        // Always use 80dp bottom padding regardless of navigation bar visibility
         val fabBottomPadding = 80.dp
 
         AnimatedContent(
           targetState = selectedTab,
           transitionSpec = {
-            // Material 3 Expressive slide-in-fade animation (like Google Phone app)
             val slideDistance = with(density) { 48.dp.roundToPx() }
-            val animationDuration = 250
-            
+            val duration = 250
             if (targetState > initialState) {
-              // Moving forward: slide in from right with fade
-              (slideInHorizontally(
-                animationSpec = tween(
-                  durationMillis = animationDuration,
-                  easing = FastOutSlowInEasing
-                ),
-                initialOffsetX = { slideDistance }
-              ) + fadeIn(
-                animationSpec = tween(
-                  durationMillis = animationDuration,
-                  easing = FastOutSlowInEasing
-                )
-              )) togetherWith (slideOutHorizontally(
-                animationSpec = tween(
-                  durationMillis = animationDuration,
-                  easing = FastOutSlowInEasing
-                ),
-                targetOffsetX = { -slideDistance }
-              ) + fadeOut(
-                animationSpec = tween(
-                  durationMillis = animationDuration / 2,
-                  easing = FastOutSlowInEasing
-                )
-              ))
+              (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { slideDistance } +
+                fadeIn(tween(duration, easing = FastOutSlowInEasing))) togetherWith
+                (slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -slideDistance } +
+                  fadeOut(tween(duration / 2, easing = FastOutSlowInEasing)))
             } else {
-              // Moving backward: slide in from left with fade
-              (slideInHorizontally(
-                animationSpec = tween(
-                  durationMillis = animationDuration,
-                  easing = FastOutSlowInEasing
-                ),
-                initialOffsetX = { -slideDistance }
-              ) + fadeIn(
-                animationSpec = tween(
-                  durationMillis = animationDuration,
-                  easing = FastOutSlowInEasing
-                )
-              )) togetherWith (slideOutHorizontally(
-                animationSpec = tween(
-                  durationMillis = animationDuration,
-                  easing = FastOutSlowInEasing
-                ),
-                targetOffsetX = { slideDistance }
-              ) + fadeOut(
-                animationSpec = tween(
-                  durationMillis = animationDuration / 2,
-                  easing = FastOutSlowInEasing
-                )
-              ))
+              (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -slideDistance } +
+                fadeIn(tween(duration, easing = FastOutSlowInEasing))) togetherWith
+                (slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { slideDistance } +
+                  fadeOut(tween(duration / 2, easing = FastOutSlowInEasing)))
             }
           },
-          label = "tab_animation"
+          label = "tab_animation",
         ) { targetTab ->
-          CompositionLocalProvider(
-            LocalNavigationBarHeight provides fabBottomPadding
-          ) {
+          CompositionLocalProvider(LocalNavigationBarHeight provides fabBottomPadding) {
             when (targetTab) {
-              0 -> FolderListScreen.Content()
+              0 -> HomePosterScreen.Content()
               1 -> RecentlyPlayedScreen.Content()
               2 -> PlaylistScreen.Content()
               3 -> NetworkStreamingScreen.Content()
@@ -253,5 +179,4 @@ object MainScreen : Screen {
   }
 }
 
-// CompositionLocal for navigation bar height
 val LocalNavigationBarHeight = compositionLocalOf { 0.dp }
