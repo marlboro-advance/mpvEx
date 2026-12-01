@@ -6,10 +6,7 @@ package app.gyrolet.mpvrx.ui.player
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.Handler
@@ -38,6 +35,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.viewinterop.AndroidView
 import app.gyrolet.mpvrx.preferences.MpvConfigControlledFeatures
 import app.gyrolet.mpvrx.preferences.MpvConfigOverridePolicy
+import app.gyrolet.mpvrx.ui.player.screenshot.compositeScreenshotOverlay
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -221,68 +219,54 @@ abstract class MpvSurfaceHost(
   ): Bitmap? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || width <= 0 || height <= 0) return null
     val surface = renderSurface?.takeIf { it.isValid } ?: return null
-    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    val result =
-      suspendCancellableCoroutine { continuation ->
+    val frame =
+      suspendCancellableCoroutine<Bitmap?> { continuation ->
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
           PixelCopy.request(
             surface,
-            frame,
-            { copyResult -> if (continuation.isActive) continuation.resume(copyResult) },
+            bitmap,
+            { result ->
+              if (result == PixelCopy.SUCCESS) {
+                continuation.resume(bitmap) { _, undelivered, _ -> undelivered?.recycle() }
+              } else {
+                bitmap.recycle()
+                continuation.resume(null)
+              }
+            },
             Handler(Looper.getMainLooper()),
           )
         } catch (_: IllegalArgumentException) {
-          if (continuation.isActive) continuation.resume(PixelCopy.ERROR_SOURCE_INVALID)
+          bitmap.recycle()
+          continuation.resume(null)
         }
-      }
-    if (result != PixelCopy.SUCCESS) {
-      frame.recycle()
-      return null
+      } ?: return null
+    var completed = false
+    try {
+      if (includeOverlay) drawOsdOverlay(frame)
+      completed = true
+      return frame
+    } finally {
+      if (!completed) frame.recycle()
     }
-    if (includeOverlay) withContext(Dispatchers.Main) { drawOsdOverlay(frame) }
-    return frame
   }
 
-  // TextureView.getBitmap must run on the UI thread.
-  private fun drawOsdOverlay(frame: Bitmap) {
-    val layer = osdLayer?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return
-    if (width <= 0 || height <= 0) return
-    val overlay = layer.bitmap ?: return
-    try {
+  private suspend fun drawOsdOverlay(frame: Bitmap) =
+    withContext(Dispatchers.Main) {
+      val layer = osdLayer?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return@withContext
+      if (width <= 0 || height <= 0) return@withContext
       val hostLocation = IntArray(2).also(::getLocationInWindow)
       val layerLocation = IntArray(2).also(layer::getLocationInWindow)
       val picture = videoBounds() ?: Rect(0, 0, width, height)
-      val source =
-        Rect(picture).apply {
-          offset(hostLocation[0] - layerLocation[0], hostLocation[1] - layerLocation[1])
-        }
-      if (!source.intersect(0, 0, layer.width, layer.height)) return
-      val scaleX = overlay.width.toFloat() / layer.width
-      val scaleY = overlay.height.toFloat() / layer.height
-      val scaledSource =
-        Rect(
-          (source.left * scaleX).toInt(),
-          (source.top * scaleY).toInt(),
-          (source.right * scaleX).toInt(),
-          (source.bottom * scaleY).toInt(),
-        )
-      // Map the visible part of the picture back onto the full-resolution frame.
-      val frameScaleX = frame.width.toFloat() / picture.width()
-      val frameScaleY = frame.height.toFloat() / picture.height()
-      val pictureInLayerLeft = picture.left + hostLocation[0] - layerLocation[0]
-      val pictureInLayerTop = picture.top + hostLocation[1] - layerLocation[1]
-      val destination =
-        RectF(
-          (source.left - pictureInLayerLeft) * frameScaleX,
-          (source.top - pictureInLayerTop) * frameScaleY,
-          (source.right - pictureInLayerLeft) * frameScaleX,
-          (source.bottom - pictureInLayerTop) * frameScaleY,
-        )
-      Canvas(frame).drawBitmap(overlay, scaledSource, destination, Paint(Paint.FILTER_BITMAP_FLAG))
-    } finally {
-      overlay.recycle()
+      picture.offset(hostLocation[0] - layerLocation[0], hostLocation[1] - layerLocation[1])
+      // TextureView readback must stay on the main thread; use its view-sized copy off-thread.
+      val overlay = layer.bitmap ?: return@withContext
+      try {
+        withContext(Dispatchers.Default) { compositeScreenshotOverlay(frame, overlay, picture) }
+      } finally {
+        overlay.recycle()
+      }
     }
-  }
 
   internal fun ambientCaptureBounds(picture: MpvVideoRect): Rect? {
     if (width <= 0 || height <= 0) return null

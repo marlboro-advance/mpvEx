@@ -320,7 +320,7 @@ object ScreenshotSaver {
 
   private fun ScreenshotSettings.compressQuality(): Int =
     when (format) {
-      ScreenshotFormat.PNG -> (100 - pngCompression.coerceIn(0, 9) * 10).coerceIn(0, 100)
+      ScreenshotFormat.PNG -> 100 // Bitmap.compress ignores quality for PNG; mpv has its own compression option.
       ScreenshotFormat.WEBP ->
         if (webpLossless &&
           Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
