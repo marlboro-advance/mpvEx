@@ -12,6 +12,7 @@ package app.gyrolet.mpvrx.utils.storage
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import app.gyrolet.mpvrx.database.repository.VideoMetadataCacheRepository
 import app.gyrolet.mpvrx.ui.player.PlaybackIdentity
 import app.gyrolet.mpvrx.utils.logging.Log
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
@@ -33,8 +36,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Includes parent folders, recursive counts, smart single-child flattening,
  * and recursive NEW badge counts for folders.
  */
-object TreeViewScanner {
+object TreeViewScanner : KoinComponent {
   private const val TAG = "TreeViewScanner"
+  private val metadataCache: VideoMetadataCacheRepository by inject()
 
   @Volatile private var cachedTree: TreeSnapshot? = null
   private const val CACHE_TTL_MS = 10_000L
@@ -140,10 +144,11 @@ object TreeViewScanner {
     thresholdDays: Int = 7,
     maxAutoFlattenLevels: Int = -1,
     newLabelOverrides: Map<String, Boolean> = emptyMap(),
-    blacklistedPaths: Set<String> = emptySet(),
     extraFolders: List<ExtraFolder> = emptyList(),
   ): List<FolderData> =
     withContext(Dispatchers.IO) {
+      // Blacklisted media is left out by the scan itself (per media type, see MediaScanOptions),
+      // so parent counts never include it and no branch needs pruning here.
       val tree =
         getOrBuildTreeViewData(
           context = context,
@@ -155,15 +160,7 @@ object TreeViewScanner {
           newLabelOverrides = newLabelOverrides,
         ).withGrants(context, extraFolders)
 
-      // Recompute recursive counts after removing blacklisted branches, otherwise their
-      // old parent counters leave empty phantom folders visible in Tree view.
-      val children =
-        if (blacklistedPaths.isEmpty()) {
-          tree.children
-        } else {
-          indexDirectChildren(filterBlacklistedTree(context, tree.folders, blacklistedPaths))
-        }
-      getEffectiveChildren(parentPath, children, maxAutoFlattenLevels)
+      getEffectiveChildren(parentPath, tree.children, maxAutoFlattenLevels)
         .map(::toFolderData)
         .sortedBy { it.name.lowercase(Locale.getDefault()) }
     }
@@ -478,8 +475,10 @@ object TreeViewScanner {
           newLabelOverrides = newLabelOverrides,
         )
       val currentTimeMs = System.currentTimeMillis()
+      // Scoped builds neither walk the filesystem nor see unindexed files, so nothing needs dedupe.
+      val counted = if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) null else CountedFiles()
 
-      scanMediaStoreRecursive(context, allFolders, noMediaPathFilter, newBadgeConfig, currentTimeMs, options)
+      scanMediaStoreRecursive(context, allFolders, noMediaPathFilter, newBadgeConfig, currentTimeMs, options, counted)
       if (options.includeAudio) {
         scanAudioMediaStoreRecursive(
           context,
@@ -488,23 +487,101 @@ object TreeViewScanner {
           newBadgeConfig,
           currentTimeMs,
           options,
+          counted,
         )
       }
-      scanFileSystemRoots(
-        context = context,
-        folders = allFolders,
-        options = options,
-        noMediaPathFilter = noMediaPathFilter,
-        forceFileSystemCheck = forceFileSystemCheck,
-        newBadgeConfig = newBadgeConfig,
-        currentTimeMs = currentTimeMs,
-      )
+      if (counted != null) {
+        addUnindexedVideos(allFolders, options, newBadgeConfig, currentTimeMs, counted)
+        scanFileSystemRoots(
+          context = context,
+          folders = allFolders,
+          options = options,
+          noMediaPathFilter = noMediaPathFilter,
+          forceFileSystemCheck = forceFileSystemCheck,
+          newBadgeConfig = newBadgeConfig,
+          currentTimeMs = currentTimeMs,
+          counted = counted,
+        )
+        addCachedDurations(allFolders, counted.pendingDurations)
+      }
       buildParentHierarchy(allFolders)
       markFlattenedFolders(allFolders, storageRootKeys)
 
       allFolders.entries.removeIf { it.value.recursiveVideoCount <= 0 && !it.value.isFlattened }
       allFolders
     }
+
+  /**
+   * Media already counted by one build. MediaStore rows are recorded whether or not a filter kept
+   * them, so a filesystem pass never re-adds a file MediaStore already decided on.
+   */
+  private class CountedFiles {
+    private val keys = hashSetOf<String>()
+    private val resolver = MediaPathKeyResolver()
+
+    /** Files counted without a known duration, with the folder they were counted in. */
+    val pendingDurations = mutableListOf<Pair<String, VideoMetadataCacheRepository.FileStamp>>()
+
+    /** Records [path]; false when it was counted before. */
+    fun add(path: String): Boolean = resolver.key(normalizeStoragePath(path) ?: path)?.let(keys::add) ?: true
+  }
+
+  private fun FolderNode.addDirect(other: FolderNode) {
+    directVideoCount += other.directVideoCount
+    directSize += other.directSize
+    directDuration += other.directDuration
+    directLastModified = maxOf(directLastModified, other.directLastModified)
+    directNewCount += other.directNewCount
+    hasDirectSubfolders = hasDirectSubfolders || other.hasDirectSubfolders
+  }
+
+  /** Videos written without a MediaStore entry (an extraction, a copy) count until it indexes them. */
+  private fun addUnindexedVideos(
+    folders: MutableMap<String, FolderNode>,
+    options: MediaScanOptions,
+    newBadgeConfig: NewBadgeConfig,
+    currentTimeMs: Long,
+    counted: CountedFiles,
+  ) {
+    val byFolder = linkedMapOf<String, FolderAggregate>()
+    for (video in UnindexedVideoDiscovery.videos(options)) {
+      if (!counted.add(video.path)) continue
+      val folderPath = normalizeStoragePath(video.bucketId) ?: continue
+      val folderKey = storagePathKey(folderPath) ?: continue
+      byFolder.getOrPut(folderKey) { FolderAggregate(folderPath) }.videos +=
+        VideoInfo(video.displayName, video.path, video.size, video.duration, video.dateModified)
+      if (video.duration <= 0L && options.includeTreeFolderDurations) {
+        counted.pendingDurations +=
+          folderKey to VideoMetadataCacheRepository.FileStamp(video.path, video.size, video.dateModified)
+      }
+    }
+    for ((folderKey, aggregate) in byFolder) {
+      val node = createDirectNode(aggregate.path, aggregate.videos, newBadgeConfig, currentTimeMs)
+      val existing = folders[folderKey]
+      if (existing == null) folders[folderKey] = node else existing.addDirect(node)
+    }
+  }
+
+  /** Durations of filesystem-only media that were probed before (e.g. when its folder was opened). */
+  private suspend fun addCachedDurations(
+    folders: Map<String, FolderNode>,
+    pending: List<Pair<String, VideoMetadataCacheRepository.FileStamp>>,
+  ) {
+    if (pending.isEmpty()) return
+    val durations =
+      try {
+        metadataCache.getCachedDurations(pending.map { it.second })
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        Log.w(TAG, "Could not read cached durations", error)
+        return
+      }
+    for ((folderKey, stamp) in pending) {
+      val duration = durations[stamp.path] ?: continue
+      folders[folderKey]?.let { it.directDuration += duration }
+    }
+  }
 
   private fun scanMediaStoreRecursive(
     context: Context,
@@ -513,6 +590,7 @@ object TreeViewScanner {
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
     options: MediaScanOptions,
+    counted: CountedFiles?,
   ) {
     val projection =
       arrayOf(
@@ -547,6 +625,7 @@ object TreeViewScanner {
             val file = File(videoPath)
 
             if (!FileTypeUtils.isVideoFile(file)) continue
+            counted?.add(videoPath)
             val folder = folderResolver.resolve(file.parent) ?: continue
             if (folder.excluded || !options.includesPath(folder.path)) continue
             if (!app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY && !existenceCache.exists(file)) continue
@@ -622,6 +701,7 @@ object TreeViewScanner {
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
     options: MediaScanOptions,
+    counted: CountedFiles?,
   ) {
     val projection =
       arrayOf(
@@ -653,11 +733,12 @@ object TreeViewScanner {
             val path = cursor.getString(dataColumn)?.takeIf { it.isNotBlank() } ?: continue
             val file = File(path)
             if (!FileTypeUtils.isAudioFile(file)) continue
+            counted?.add(path)
             val folder = folderResolver.resolve(file.parent) ?: continue
             if (folder.excluded) continue
             if (!app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY && !existenceCache.exists(file)) continue
             val duration = cursor.getLong(durationColumn)
-            if (!options.includesPath(folder.path) ||
+            if (!options.includesPath(folder.path, isAudio = true) ||
               !options.includesMedia(cursor.getLong(sizeColumn), duration, isAudio = true)
             ) {
               continue
@@ -726,6 +807,7 @@ object TreeViewScanner {
     forceFileSystemCheck: Boolean,
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
+    counted: CountedFiles,
   ) {
     if (app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY) return
     try {
@@ -760,6 +842,7 @@ object TreeViewScanner {
               noMediaPathFilter = noMediaPathFilter,
               newBadgeConfig = newBadgeConfig,
               currentTimeMs = currentTimeMs,
+              counted = counted,
             )
           pending.addAll(children.asReversed())
         }
@@ -771,6 +854,11 @@ object TreeViewScanner {
     }
   }
 
+  /**
+   * Adds this directory's media that MediaStore and earlier passes have not counted. Those files are
+   * skipped, so a folder MediaStore lists still gains what only the filesystem holds, and the roots
+   * that overlap (the primary root and its Android/data and Android/media) never count a file twice.
+   */
   private suspend fun scanFileSystemDirectory(
     directory: File,
     folders: MutableMap<String, FolderNode>,
@@ -778,15 +866,18 @@ object TreeViewScanner {
     noMediaPathFilter: NoMediaPathFilter,
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
+    counted: CountedFiles,
   ): List<File> {
     if (FileFilterUtils.shouldSkipFolder(directory, options, noMediaPathFilter)) return emptyList()
 
     try {
       val files = directory.listFiles() ?: return emptyList()
+      val folderPath = normalizeStoragePath(directory.absolutePath) ?: return emptyList()
+      val folderKey = storagePathKey(folderPath) ?: return emptyList()
       val mediaFiles = mutableListOf<File>()
       val mediaStats = HashMap<File, FileEntryStat>()
-      // Decoding duration is the most expensive step; it used to run twice per audio file.
-      val audioDurations = HashMap<File, Long>()
+      // Decoding a duration is the most expensive step, so it happens at most once per file.
+      val durations = HashMap<File, Long>()
       val subdirectories = mutableListOf<File>()
 
       for (file in files) {
@@ -808,8 +899,9 @@ object TreeViewScanner {
                 continue
               }
               if (FileTypeUtils.isSupportedMediaFile(file, options)) {
-                if (!options.includesPath(directory.absolutePath) || !options.includesSize(stat.size)) continue
                 val isAudio = FileTypeUtils.isAudioFile(file)
+                if (!options.includesPath(directory.absolutePath, isAudio) || !options.includesSize(stat.size)) continue
+                if (!counted.add(file.absolutePath)) continue
                 val duration =
                   if (options.filtersDuration(isAudio) || (isAudio && options.includeTreeFolderDurations)) {
                     FileTypeUtils.getDurationMs(file)
@@ -819,7 +911,12 @@ object TreeViewScanner {
                 if (options.includesMedia(stat.size, duration, isAudio)) {
                   mediaFiles.add(file)
                   mediaStats[file] = stat
-                  if (isAudio) audioDurations[file] = duration
+                  durations[file] = duration
+                  if (duration <= 0L && options.includeTreeFolderDurations) {
+                    val stamp =
+                      VideoMetadataCacheRepository.FileStamp(file.absolutePath, stat.size, stat.lastModifiedMs / 1000L)
+                    counted.pendingDurations += folderKey to stamp
+                  }
                 }
               }
             }
@@ -828,11 +925,14 @@ object TreeViewScanner {
         }
       }
 
-      val folderPath = normalizeStoragePath(directory.absolutePath) ?: return emptyList()
-      val folderKey = storagePathKey(folderPath) ?: return emptyList()
+      val existingNode = folders[folderKey]
+      if (existingNode != null) {
+        existingNode.path = choosePreferredStoragePath(existingNode.path, folderPath)
+        existingNode.name = leafStorageName(existingNode.path)
+        if (subdirectories.isNotEmpty()) existingNode.hasDirectSubfolders = true
+      }
 
       if (mediaFiles.isNotEmpty()) {
-        val existingNode = folders[folderKey]
         val directNewCount =
           if (newBadgeConfig.enabled) {
             mediaFiles.count { file ->
@@ -848,25 +948,18 @@ object TreeViewScanner {
             0
           }
 
-        if (existingNode == null) {
-          folders[folderKey] =
-            FolderNode(
-              path = folderPath,
-              name = leafStorageName(folderPath),
-              directVideoCount = mediaFiles.size,
-              directSize = mediaFiles.sumOf { mediaStats.getValue(it).size },
-              directDuration = audioDurations.values.sum(),
-              directLastModified = (mediaFiles.maxOfOrNull { mediaStats.getValue(it).lastModifiedMs } ?: 0L) / 1000L,
-              directNewCount = directNewCount,
-              hasDirectSubfolders = subdirectories.isNotEmpty(),
-            )
-        } else {
-          existingNode.path = choosePreferredStoragePath(existingNode.path, folderPath)
-          existingNode.name = leafStorageName(existingNode.path)
-          existingNode.hasDirectSubfolders = existingNode.hasDirectSubfolders || subdirectories.isNotEmpty()
-        }
-      } else if (subdirectories.isNotEmpty()) {
-        folders[folderKey]?.hasDirectSubfolders = true
+        val node =
+          FolderNode(
+            path = folderPath,
+            name = leafStorageName(folderPath),
+            directVideoCount = mediaFiles.size,
+            directSize = mediaFiles.sumOf { mediaStats.getValue(it).size },
+            directDuration = durations.values.sum(),
+            directLastModified = (mediaFiles.maxOfOrNull { mediaStats.getValue(it).lastModifiedMs } ?: 0L) / 1000L,
+            directNewCount = directNewCount,
+            hasDirectSubfolders = subdirectories.isNotEmpty(),
+          )
+        if (existingNode == null) folders[folderKey] = node else existingNode.addDirect(node)
       }
 
       return subdirectories
@@ -879,8 +972,8 @@ object TreeViewScanner {
   }
 
   /**
-   * Places [extraFolders] into a copy of the tree, like [filterBlacklistedTree] never touching the
-   * cached one. A folder MediaStore already lists keeps its own counts.
+   * Places [extraFolders] into a copy of the tree, never touching the cached one. An extra for a
+   * folder the tree already lists carries only the media the tree is missing, so it adds to it.
    */
   private fun withExtraFolders(
     context: Context,
@@ -896,37 +989,15 @@ object TreeViewScanner {
       val path = normalizeStoragePath(extra.path) ?: continue
       val key = storagePathKey(path) ?: continue
       val node = merged.getOrPut(key) { FolderNode(path = path, name = leafStorageName(path)) }
-      if (node.directVideoCount > 0) continue
-      node.directVideoCount = extra.videoCount
-      node.directSize = extra.totalSize
-      node.directDuration = extra.totalDuration
-      node.directLastModified = extra.lastModified
+      node.directVideoCount += extra.videoCount
+      node.directSize += extra.totalSize
+      node.directDuration += extra.totalDuration
+      node.directLastModified = maxOf(node.directLastModified, extra.lastModified)
     }
     buildParentHierarchy(merged)
     markFlattenedFolders(merged, getStorageRootKeys(context))
     merged.entries.removeIf { it.value.recursiveVideoCount <= 0 && !it.value.isFlattened }
     return merged
-  }
-
-  /**
-   * Make a filtered copy: never mutate the shared MediaStore-backed tree cache, which is also
-   * used by the unfiltered scanner and other screens.
-   */
-  private fun filterBlacklistedTree(
-    context: Context,
-    allFolders: Map<String, FolderNode>,
-    blacklistedPaths: Set<String>,
-  ): Map<String, FolderNode> {
-    if (blacklistedPaths.isEmpty()) return allFolders
-    val visible = linkedMapOf<String, FolderNode>()
-    for ((key, node) in allFolders) {
-      if (blacklistedPaths.any { isMediaPathInFolder(node.path, it) }) continue
-      visible[key] = node.copy(isFlattened = false, hasDirectSubfolders = false)
-    }
-    buildParentHierarchy(visible)
-    markFlattenedFolders(visible, getStorageRootKeys(context))
-    visible.entries.removeIf { it.value.recursiveVideoCount <= 0 }
-    return visible
   }
 
   private fun buildParentHierarchy(folders: MutableMap<String, FolderNode>) {

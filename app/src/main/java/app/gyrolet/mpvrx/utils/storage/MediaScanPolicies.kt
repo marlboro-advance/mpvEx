@@ -47,7 +47,10 @@ internal fun isAndroidDataAccessiblePath(file: File?): Boolean {
     runCatching { storagePathKey(file?.absolutePath) }.getOrNull()
       ?: return false
 
-  return normalizedPath.endsWith("/android") || normalizedPath.contains("/android/data")
+  // Whole path segments only: Android/Database is not Android/data.
+  return normalizedPath.endsWith("/android") ||
+    normalizedPath.endsWith("/android/data") ||
+    normalizedPath.contains("/android/data/")
 }
 
 private val REPEATED_SEPARATORS = Regex("/+")
@@ -97,10 +100,41 @@ internal fun isMediaPathInFolder(
   path: String,
   folderPath: String,
 ): Boolean {
-  if (!path.startsWith("content://") || !folderPath.startsWith("content://")) {
-    return path.equals(folderPath, ignoreCase = true) ||
-      path.startsWith(if (folderPath.endsWith("/")) folderPath else "$folderPath/", ignoreCase = true)
+  val itemIsDocument = path.startsWith("content://")
+  val folderIsDocument = folderPath.startsWith("content://")
+  if (!itemIsDocument && !folderIsDocument) return isLocalPathInFolder(path, folderPath)
+  if (itemIsDocument != folderIsDocument) {
+    // A Play Store folder grant and a filesystem path can name the same directory, e.g. a
+    // whitelisted Movies and a granted Movies/.Private, or a granted folder blacklisted in Tree.
+    val localItem = if (itemIsDocument) documentLocalPath(path) else path
+    val localFolder = if (folderIsDocument) documentLocalPath(folderPath) else folderPath
+    return localItem != null && localFolder != null && isLocalPathInFolder(localItem, localFolder)
   }
+  if (isDocumentInFolder(path, folderPath)) return true
+  // The same directory reached through a parent grant and through a child grant.
+  val localItem = documentLocalPath(path) ?: return false
+  val localFolder = documentLocalPath(folderPath) ?: return false
+  return isLocalPathInFolder(localItem, localFolder)
+}
+
+internal fun isLocalPathInFolder(
+  path: String,
+  folderPath: String,
+): Boolean =
+  path.equals(folderPath, ignoreCase = true) ||
+    path.startsWith(if (folderPath.endsWith("/")) folderPath else "$folderPath/", ignoreCase = true)
+
+/** The real path behind an external-storage document or tree URI, or null for other providers. */
+internal fun documentLocalPath(uri: String): String? =
+  runCatching {
+    app.gyrolet.mpvrx.utils.media.ScopedHiddenFolderScanner
+      .localPathOf(Uri.parse(uri))
+  }.getOrNull()
+
+private fun isDocumentInFolder(
+  path: String,
+  folderPath: String,
+): Boolean {
   val item = Uri.parse(path)
   val folder = Uri.parse(folderPath)
   if (item.authority != folder.authority) return false

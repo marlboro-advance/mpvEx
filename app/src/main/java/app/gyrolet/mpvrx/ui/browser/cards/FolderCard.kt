@@ -405,8 +405,10 @@ fun FolderCard(
                 contentScale = ContentScale.Crop,
               )
             } else {
-              Icon(
-                customIcon ?: Icons.RoundedFilled.Folder,
+              FolderPlaceholderIcon(
+                name = folder.name,
+                path = folder.path,
+                customIcon = customIcon,
                 contentDescription =
                   androidx.compose.ui.res
                     .stringResource(app.gyrolet.mpvrx.R.string.ui_folder),
@@ -561,8 +563,10 @@ fun FolderCard(
                 contentScale = ContentScale.Crop,
               )
             } else {
-              Icon(
-                customIcon ?: Icons.RoundedFilled.Folder,
+              FolderPlaceholderIcon(
+                name = folder.name,
+                path = folder.path,
+                customIcon = customIcon,
                 contentDescription =
                   androidx.compose.ui.res
                     .stringResource(app.gyrolet.mpvrx.R.string.ui_folder),

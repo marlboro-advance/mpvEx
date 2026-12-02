@@ -374,6 +374,16 @@ fun FileSystemBrowserScreen(path: String? = null) {
     )
   }
 
+  // As in Folder mode, Play Store builds can browse the folders the user granted without media access.
+  val selectedTreeUris by foldersPreferences.scopedHiddenFolderUris.collectAsState()
+  val includeSelectedFolders by foldersPreferences.includeNoMediaFolders.collectAsState()
+  val treeHiddenScanEnabled by foldersPreferences.treeHiddenScanEnabled.collectAsState()
+  val canBrowseSelectedFolders =
+    app.gyrolet.mpvrx.BuildConfig.SCOPED_STORAGE_ONLY &&
+      includeSelectedFolders &&
+      treeHiddenScanEnabled &&
+      selectedTreeUris.isNotEmpty()
+
   app.gyrolet.mpvrx.ui.browser
     .NavigationBarSelectionEffect(isInSelectionMode)
   val isActiveRoot = isAppRoot && app.gyrolet.mpvrx.ui.utils.LocalNavigationPageActive.current
@@ -836,7 +846,10 @@ fun FileSystemBrowserScreen(path: String? = null) {
       },
     ) { padding ->
       Box(modifier = Modifier.padding(padding)) {
-        if (isArchiveBrowser || (isPermissionSetupCompleted && permissionState.status == PermissionStatus.Granted)) {
+        if (isArchiveBrowser ||
+          (isPermissionSetupCompleted && permissionState.status == PermissionStatus.Granted) ||
+          canBrowseSelectedFolders
+        ) {
           if (isSearching) {
             // Show search results
             FileSystemSearchContent(

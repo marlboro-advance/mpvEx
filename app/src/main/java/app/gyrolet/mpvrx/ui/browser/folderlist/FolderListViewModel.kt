@@ -145,8 +145,11 @@ class FolderListViewModel(
       }
       // MediaStore has not changed since this cache was written, so re-querying it could only
       // rebuild an identical list. Hidden .nomedia folders are still walked: MediaStore cannot see
-      // those files, so its generation says nothing about them.
-      val unchanged = MediaStoreGenerationGuard.isUnchangedSinceLastScan(getApplication())
+      // those files, so its generation says nothing about them. Nor about files only a folder grant
+      // adds to a folder MediaStore lists, so a list holding those is always rebuilt.
+      val unchanged =
+        !MediaFileRepository.hasFolderGrants() &&
+          MediaStoreGenerationGuard.isUnchangedSinceLastScan(getApplication())
       if (unchanged) Log.d(TAG, "MediaStore unchanged, reusing cached folder list")
       loadVideoFolders(silent = true, skipMediaStoreScan = unchanged)
     }
@@ -164,6 +167,9 @@ class FolderListViewModel(
           foldersPreferences.sharedIgnoredMarkers.changes(),
           browserPreferences.includeAudioBrowser.changes(),
           browserPreferences.minimumAudioDurationSeconds.changes(),
+          // Scans leave blacklisted media out of folder counts, so a change has to rescan.
+          foldersPreferences.blacklistedFolders.changes(),
+          foldersPreferences.blacklistedAudioFolders.changes(),
         ) { _ -> Unit }
           .drop(1)
 
@@ -189,12 +195,30 @@ class FolderListViewModel(
       }
     }
 
-    // Filter folders based on blacklist (video vs audio scope)
+    // Hides a newly blacklisted folder at once, until the rescan above recounts without it. Like the
+    // scan, a folder blacklisted for video still shows while it has audio that the browser includes.
     val blacklistFlow =
-      if (audioOnly) {
-        foldersPreferences.blacklistedAudioFolders.changes()
-      } else {
-        foldersPreferences.blacklistedFolders.changes()
+      combine(
+        foldersPreferences.blacklistedFolders.changes(),
+        foldersPreferences.blacklistedAudioFolders.changes(),
+        browserPreferences.includeAudioBrowser.changes(),
+      ) { videoBlacklist, audioBlacklist, includeAudio ->
+        { path: String ->
+          val audioHidden =
+            audioBlacklist.any {
+              app.gyrolet.mpvrx.utils.storage
+                .isMediaPathInFolder(path, it)
+            }
+          if (audioOnly) {
+            audioHidden
+          } else {
+            (!includeAudio || audioHidden) &&
+              videoBlacklist.any {
+                app.gyrolet.mpvrx.utils.storage
+                  .isMediaPathInFolder(path, it)
+              }
+          }
+        }
       }
 
     viewModelScope.launch {
@@ -203,15 +227,12 @@ class FolderListViewModel(
         blacklistFlow,
         foldersPreferences.whitelistChanges(),
         pendingFolderDeletionKeys,
-      ) { folders, blacklist, (whitelistEnabled, whitelist), pendingDeletions ->
+      ) { folders, isBlacklisted, (whitelistEnabled, whitelist), pendingDeletions ->
         folders.filter { folder ->
           folderKey(folder) !in pendingDeletions &&
             app.gyrolet.mpvrx.utils.storage
               .isWhitelistedMediaPath(folder.path, whitelistEnabled, whitelist) &&
-            blacklist.none { blacklisted ->
-              app.gyrolet.mpvrx.utils.storage
-                .isMediaPathInFolder(folder.path, blacklisted)
-            }
+            !isBlacklisted(folder.path)
         }
       }.collectLatest { filteredFolders ->
         // Check if folders became empty after having folders
@@ -336,7 +357,8 @@ class FolderListViewModel(
       "_markers${foldersPreferences.hiddenFolderMarkerNames.get().sorted().joinToString(",")}" +
       "_ignore${foldersPreferences.sharedIgnoredMarkers.get().sorted().joinToString(",")}" +
       "_audio_${browserPreferences.includeAudioBrowser.get()}_${browserPreferences.minimumAudioDurationSeconds.get()}" +
-      "_${MediaFileRepository.currentScanOptions().mediaFilterKey}"
+      "_${MediaFileRepository.currentScanOptions().mediaFilterKey}" +
+      "_${MediaFileRepository.currentScanOptions().blacklistKey}"
 
   private fun serializeFoldersToJson(folders: List<VideoFolder>): String {
     // Simple JSON serialization

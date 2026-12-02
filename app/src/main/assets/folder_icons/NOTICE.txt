@@ -1,0 +1,28 @@
+Folder icon artwork
+
+These SVG files are drawn, tinted and faded, over the folder icon of folders
+with a common name (Download, DCIM, Movies, WhatsApp, Telegram and so on).
+They are third-party artwork and are not covered by the mpvRx artwork license.
+
+Material Symbols (Rounded, filled)
+  alarm, android, bluetooth, camera (photo_camera), compress, description,
+  download, gif_box, headphones, image, live_tv, mic, movie, music_note,
+  notifications, phone_in_talk, podcasts, screen_record, screenshot, share,
+  subtitles, video_library, wallpaper
+  Copyright Google LLC. Licensed under the Apache License, Version 2.0.
+  Source: https://github.com/google/material-design-icons
+  License: https://www.apache.org/licenses/LICENSE-2.0
+
+Simple Icons 16.30.0
+  discord, facebook, instagram, line, messenger, newpipe, pinterest, reddit,
+  signal, snapchat, spotify, telegram, threads, tiktok, viber,
+  vlc (vlcmediaplayer), wechat, whatsapp, x, youtube
+  Released under CC0 1.0 Universal by the Simple Icons contributors.
+  Source: https://github.com/simple-icons/simple-icons
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+
+Trademarks
+
+The brand logos are trademarks of their respective owners. They are shown
+only to identify the app a folder belongs to; no affiliation, endorsement,
+or permission to reuse them is implied.

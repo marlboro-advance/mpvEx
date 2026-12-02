@@ -192,7 +192,13 @@ class PlaylistDetailViewModel(
         .toSet()
 
     // Get all videos and audio files from those folders (uses cache)
-    val allVideos = MediaFileRepository.getVideosForBuckets(getApplication(), bucketIds, includeAudioOverride = true)
+    val allVideos =
+      MediaFileRepository.getVideosForBuckets(
+        getApplication(),
+        bucketIds,
+        includeAudioOverride = true,
+        includeBlacklisted = true,
+      )
 
     // Match videos by path, maintaining playlist order
     return items.mapIndexedNotNull { index, item ->

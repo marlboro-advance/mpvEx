@@ -7,6 +7,22 @@ These notes are written in plain English and focus on what changed for real use.
 - **Faster local browsing:** Folder, Tree, and Library show playable files before optional metadata
   finishes loading. Tree View and the hidden-folder picker can reach deeply nested `.nomedia` and
   dot folders without changing which folders are allowed by your hidden-folder settings.
+- **Folder emblems:** Common folders such as Download, Camera, Movies, Screenshots, WhatsApp,
+  Telegram, and Instagram show a faint icon on their folder art. Folders with a custom icon keep it.
+- **More accurate folder counts:** Tree View counts videos that are on storage but not yet indexed by
+  Android, including ones inside folders Android already lists, and adds their known durations to
+  folder totals. Refreshing the storage list rebuilds the tree once instead of once per volume.
+- **Blacklists per media type:** A folder blacklisted for video only still shows its audio when the
+  browser includes audio, in both Folder and Tree View, and parent folders no longer count
+  blacklisted files. Playlists still find their items in blacklisted folders.
+- **Minimum duration:** Folder listings now hide files shorter than the minimum duration once their
+  length is known, as the Library already did.
+- **Google Play build:** Tree View works with your granted folders even without media permission,
+  like Folder View. Files that only a granted folder can show, such as dot files, now also appear in
+  folders Android lists (Folder, Tree, Library, and Music). Whitelists and blacklists match granted
+  folders by their real location.
+- **Scanning fix:** Only the real `Android/data` folder gets its scanning exception. A folder whose
+  name merely starts the same way, such as `Android/database`, skips cache and temp folders as usual.
 
 ## 3.2.0 — Playback
 

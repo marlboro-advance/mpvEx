@@ -121,6 +121,29 @@ class VideoMetadataCacheRepository(
       .flatMap { dao.getMetadataBatch(it) }
       .associateBy { it.path }
 
+  /** A local file as a filesystem walk saw it; [modifiedSeconds] matches how the cache stores dates. */
+  data class FileStamp(
+    val path: String,
+    val size: Long,
+    val modifiedSeconds: Long,
+  )
+
+  /** Durations probed earlier for unchanged local files, by path. Nothing is extracted here. */
+  suspend fun getCachedDurations(files: Collection<FileStamp>): Map<String, Long> =
+    withContext(Dispatchers.IO) {
+      if (files.isEmpty()) return@withContext emptyMap()
+      ensureMetadataVersion()
+      val cached = readMetadataByKeys(files.map { it.path })
+      buildMap {
+        for (file in files) {
+          val entry = cached[file.path] ?: continue
+          if (entry.size == file.size && entry.dateModified == file.modifiedSeconds && entry.duration > 0L) {
+            put(file.path, entry.duration)
+          }
+        }
+      }
+    }
+
   /**
    * SAF and MediaStore content URIs use the provider's size/date, never File(content://...).
    * The same external-storage document shares a key across grants and browser modes.

@@ -26,6 +26,9 @@ data class MediaScanOptions(
   val whitelistEnabled: Boolean = false,
   val whitelistedPaths: Set<String> = emptySet(),
   val includeTreeFolderDurations: Boolean = true,
+  /** Folders whose videos are left out; audio uses [audioBlacklist]. Applied only by browser scans. */
+  val videoBlacklist: Set<String> = emptySet(),
+  val audioBlacklist: Set<String> = emptySet(),
 ) {
   val normalizedHiddenFolderMarkerNames: Set<String> =
     hiddenFolderMarkerNames.mapNotNull(::normalizeHiddenMarkerName).toSet()
@@ -49,7 +52,7 @@ data class MediaScanOptions(
       val markers = normalizedHiddenFolderMarkerNames.sorted().joinToString("") { "${it.length}:$it" }
       val active = activeHiddenMarkerNames.sorted().joinToString("") { "${it.length}:$it" }
       return "hiddenScanV5=$includeNoMediaFolders|dot=$includeDotFolders|markers=$markers|active=$active|" +
-        "includeAudio=$includeAudio|minAudio=$minimumAudioDurationSeconds|$mediaFilterKey"
+        "includeAudio=$includeAudio|minAudio=$minimumAudioDurationSeconds|$mediaFilterKey|$blacklistKey"
     }
 
   /** The size, duration and whitelist part of [cacheKey], for caches that key the other options themselves. */
@@ -57,6 +60,16 @@ data class MediaScanOptions(
     get() =
       "minVideo=$minimumVideoDurationSeconds|minSize=$minimumMediaFileSizeBytes|" +
         "whitelist=$whitelistEnabled|allowed=${whitelistedPaths.sorted().joinToString(",")}"
+
+  /** The blacklist part of [cacheKey], hashed: it also keys every row of the hidden-folder index. */
+  val blacklistKey: String
+    get() =
+      if (videoBlacklist.isEmpty() && audioBlacklist.isEmpty()) {
+        "blacklist=none"
+      } else {
+        val lists = videoBlacklist.sorted().joinToString("\n") + "\u0000" + audioBlacklist.sorted().joinToString("\n")
+        "blacklist=${Integer.toHexString(lists.hashCode())}"
+      }
 
   val rootDiscoveryCacheKey: String
     get() {
@@ -68,6 +81,10 @@ data class MediaScanOptions(
 
   // One filter per options instance, so a single scan reuses its ancestor-marker cache.
   val pathFilter: NoMediaPathFilter by lazy { NoMediaPathFilter(this) }
+
+  private val allowedFolders by lazy { FolderSet(whitelistedPaths) }
+  private val hiddenVideoFolders by lazy { FolderSet(videoBlacklist) }
+  private val hiddenAudioFolders by lazy { FolderSet(audioBlacklist) }
 
   /** Missing duration and unknown size remain visible rather than falsely excluding media. */
   fun includesVideoDuration(durationMs: Long): Boolean =
@@ -90,10 +107,16 @@ data class MediaScanOptions(
     includesSize(sizeBytes) &&
       (if (isAudio) includesAudioDuration(durationMs) else includesVideoDuration(durationMs))
 
-  fun includesPath(path: String): Boolean = isWhitelistedMediaPath(path, whitelistEnabled, whitelistedPaths)
+  /** Whitelist, and the blacklist for this kind of media. [path] is the folder holding the media. */
+  fun includesPath(
+    path: String,
+    isAudio: Boolean = false,
+  ): Boolean =
+    (!whitelistEnabled || whitelistedPaths.isEmpty() || allowedFolders.contains(path)) &&
+      !(if (isAudio) hiddenAudioFolders else hiddenVideoFolders).contains(path)
 
   fun includesVideo(video: Video): Boolean =
-    includesPath(video.bucketId) && includesMedia(video.size, video.duration, video.isAudio)
+    includesPath(video.bucketId, video.isAudio) && includesMedia(video.size, video.duration, video.isAudio)
 
   fun includesAudioDuration(durationMs: Long): Boolean =
     durationMs <= 0L ||
@@ -107,6 +130,24 @@ internal fun isWhitelistedMediaPath(
   enabled: Boolean,
   whitelist: Set<String>,
 ): Boolean = !enabled || whitelist.isEmpty() || whitelist.any { isMediaPathInFolder(path, it) }
+
+/**
+ * Folders from a whitelist or blacklist, matched per media row. Granted folders are resolved to
+ * their real path once rather than for every filesystem path compared against them.
+ */
+private class FolderSet(
+  private val folders: Set<String>,
+) {
+  private val localFolders =
+    folders.mapNotNull { folder -> if (folder.startsWith("content://")) documentLocalPath(folder) else folder }
+
+  fun contains(path: String): Boolean =
+    if (path.startsWith("content://")) {
+      folders.any { isMediaPathInFolder(path, it) }
+    } else {
+      localFolders.any { isLocalPathInFolder(path, it) }
+    }
+}
 
 class NoMediaPathFilter(
   private val options: MediaScanOptions,

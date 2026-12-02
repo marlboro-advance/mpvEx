@@ -289,6 +289,7 @@ class VideoListViewModel(
           if (deferMetadata) {
             videoList = withKnownScopedMetadata(videoList, _videos.value)
             videoList = MetadataRetrieval.restoreCachedMetadata(videoList, metadataCache, includeLocalFiles = true)
+            videoList = withinDurationThresholds(videoList)
           }
 
           // ZIP entries need basic metadata even when optional metadata chips are disabled.
@@ -333,7 +334,9 @@ class VideoListViewModel(
             }
 
             retryVideoList =
-              MetadataRetrieval.restoreCachedMetadata(retryVideoList, metadataCache, includeLocalFiles = true)
+              withinDurationThresholds(
+                MetadataRetrieval.restoreCachedMetadata(retryVideoList, metadataCache, includeLocalFiles = true),
+              )
 
             // Update count after retry
             if (previousVideoCount > 0 && retryVideoList.isEmpty()) {
@@ -412,6 +415,17 @@ class VideoListViewModel(
   ): Boolean = first.size == second.size && first.dateModified == second.dateModified
 
   /**
+   * Files listed without a duration (filesystem, hidden and granted ones) pass the minimum-duration
+   * filter until a duration is known. Applies it again once cached or probed metadata supplies one.
+   */
+  private fun withinDurationThresholds(videos: List<Video>): List<Video> {
+    if (ZipArchiveMedia.isBrowserPath(bucketId)) return videos
+    val options = MediaFileRepository.currentScanOptions(includeAudioOverride = if (includeAudio) true else null)
+    if (!options.filtersDuration(isAudio = false) && !options.filtersDuration(isAudio = true)) return videos
+    return videos.filter { options.includesMedia(it.size, it.duration, it.isAudio) }
+  }
+
+  /**
    * Play Store documents and standard hidden files carry no metadata in the listing, so each file is
    * probed here. This runs only after the list is already visible, one file at a time, publishing in
    * small batches.
@@ -445,9 +459,11 @@ class VideoListViewModel(
           if (probed.isNotEmpty() && ((index + 1) % SCOPED_PROBE_BATCH == 0 || index == pending.lastIndex)) {
             val current = _videos.value
             val updated =
-              current.map { item ->
-                probed[item.path]?.takeIf { isSameDocumentVersion(it, item) } ?: item
-              }
+              withinDurationThresholds(
+                current.map { item ->
+                  probed[item.path]?.takeIf { isSameDocumentVersion(it, item) } ?: item
+                },
+              )
             probed.clear()
             if (updated != current) {
               _videos.value = updated

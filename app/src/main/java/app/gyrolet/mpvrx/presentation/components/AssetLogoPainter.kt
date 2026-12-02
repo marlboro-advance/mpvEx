@@ -29,7 +29,8 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.math.ceil
 
-private val logoPictures = LruCache<String, Picture>(48)
+// Media badges and folder emblems share this cache; recorded pictures are small.
+private val logoPictures = LruCache<String, Picture>(128)
 internal val GrayscaleLogoFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 internal val MediaBadgeLogoHeight = 20.dp
 

@@ -129,6 +129,27 @@ object ScopedHiddenFolderScanner {
   // Filled by getFolders so a folder can be opened without walking its grant again.
   @Volatile private var indexedDirectories: Map<String, IndexedDirectory> = emptyMap()
 
+  private class LocalIndex(
+    val source: Map<String, IndexedDirectory>,
+    val bucketByPathKey: Map<String, String>,
+  )
+
+  @Volatile private var localIndex: LocalIndex? = null
+
+  /** The indexed granted folder at a real storage path ([localPathKey] is its storagePathKey). */
+  internal fun indexedFolderAt(localPathKey: String): String? {
+    val index = indexedDirectories
+    val byPath =
+      localIndex?.takeIf { it.source === index }?.bucketByPathKey
+        ?: buildMap {
+          for ((bucketId, directory) in index) {
+            val key = localPathOf(directory.visit.uri)?.let(::storagePathKey) ?: continue
+            putIfAbsent(key, bucketId)
+          }
+        }.also { localIndex = LocalIndex(index, it) }
+    return byPath[localPathKey]
+  }
+
   internal fun invalidateListings() {
     listingGeneration.incrementAndGet()
     cachedListings = null

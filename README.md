@@ -220,6 +220,7 @@ mpvRx pushes the mpv-android experience further with deep customization, thermal
 | **Dual Browser Modes** | Album View (folder grid) and Tree View (file manager hierarchy) |
 | **Android TV File Picker** | **Open file** browses internal storage and readable USB drives with the D-pad. **Back** goes up one level and returns focus to the folder you left. Select **Search** to filter the current folder. Use **Grant access** if needed, or **System file picker** when your TV has one. |
 | **Folder Pinning** | Pin frequently accessed folders to top |
+| **Folder Emblems** | Common folders (Download, Camera, Movies, Screenshots, WhatsApp, Telegram, Instagram and other apps) show a faint app or category icon on their folder art. Folders with a custom icon keep it. |
 | **Single-Child Auto-Flatten** | Folders with one subfolder auto-flatten for faster browsing |
 | **Auto-Scroll to Last Played** | Opens to the last played video position |
 | **Recursive File/Folder Counts** | Shows total video count, duration, size computed recursively |

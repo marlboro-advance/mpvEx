@@ -173,7 +173,13 @@ class PlaylistViewModel(
           File(item.filePath).parent ?: ""
         }.toSet()
 
-    val allVideos = MediaFileRepository.getVideosForBuckets(getApplication(), bucketIds, includeAudioOverride = true)
+    val allVideos =
+      MediaFileRepository.getVideosForBuckets(
+        getApplication(),
+        bucketIds,
+        includeAudioOverride = true,
+        includeBlacklisted = true,
+      )
     val knownPaths = allVideos.mapTo(mutableSetOf()) { it.path }
 
     // Network entries are mpvrx-network:// references with no local file to verify: they always
