@@ -644,7 +644,7 @@ internal object MediaInfoDetails {
           Modifier
             .weight(1f)
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(start = 16.dp, top = if (inPlayer) 8.dp else 0.dp, end = 16.dp),
       ) {
         when (selectedTab) {
           InfoTab.OVERVIEW ->

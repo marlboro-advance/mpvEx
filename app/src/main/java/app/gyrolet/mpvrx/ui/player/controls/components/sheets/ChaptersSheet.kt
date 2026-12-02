@@ -68,14 +68,9 @@ fun ChaptersSheet(
   modifier: Modifier = Modifier,
   itemActions: @Composable (Segment) -> Unit = {},
 ) {
-  val listState = rememberLazyListState()
-
-  LaunchedEffect(currentChapter, chapters) {
-    val index = if (currentChapter != null) chapters.indexOf(currentChapter) else -1
-    if (index >= 0) {
-      listState.scrollToItem(index)
-    }
-  }
+  // Playback updates the highlight, not the scroll position of an open sheet.
+  val initialChapterIndex = remember { currentChapter?.let(chapters::indexOf)?.coerceAtLeast(0) ?: 0 }
+  val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialChapterIndex)
 
   val isAudiobook =
     app.gyrolet.mpvrx.ui.player.PlaybackSession.state
