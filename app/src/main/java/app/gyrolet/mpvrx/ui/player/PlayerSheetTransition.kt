@@ -358,6 +358,23 @@ internal object PlayerSheetTransitions {
     if (miniPlacement?.owner === owner) miniPlacement = null
   }
 
+  /** Replays the app's existing wallpaper recording behind a moving navigation page. */
+  fun drawAppWallpaper(
+    scope: DrawScope,
+    hostView: View,
+    fallbackColor: Color,
+  ) = with(scope) {
+    val capture = wallpaper?.capture
+    if (capture?.isRecorded == true &&
+      capture.view.rootView === hostView.rootView &&
+      capture.layer.size.toSize() == size
+    ) {
+      drawLayer(capture.layer)
+    } else {
+      drawRect(fallbackColor)
+    }
+  }
+
   /** Freezes the browser while MainActivity is still visible, before the player covers it. */
   fun captureBrowser() {
     if (drag != null || motion?.host == PlayerSheetDestination.FULL) return

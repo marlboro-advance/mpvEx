@@ -18,6 +18,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.inspector.WindowInspector
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import java.lang.ref.WeakReference
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -141,7 +142,16 @@ internal object TvInputDispatcher {
     val down =
       KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source)
     val handled = root.dispatchKeyEvent(down)
-    root.dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
+    val releaseHandled = root.dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
+    // Windows using Android's back callbacks ignore a Back key that bypasses the input pipeline,
+    // so hand an unclaimed one to the window's dispatcher, as the system would.
+    if (keyCode == KeyEvent.KEYCODE_BACK && !releaseHandled) {
+      val dispatcher = root.findViewTreeOnBackPressedDispatcherOwner()?.onBackPressedDispatcher
+      if (dispatcher != null) {
+        dispatcher.onBackPressed()
+        return true
+      }
+    }
     return handled
   }
 

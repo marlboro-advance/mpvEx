@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -61,13 +60,8 @@ import app.gyrolet.mpvrx.presentation.components.RemoteImage
 import app.gyrolet.mpvrx.ui.browser.playlist.playlistSourceLocation
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
-import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
-import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.tvContextMenu
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
-import app.gyrolet.mpvrx.ui.player.resolutionLabelBadge
-import app.gyrolet.mpvrx.ui.player.subtitleFormatBadge
-import app.gyrolet.mpvrx.ui.player.videoCodecBadge
 import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
 import kotlinx.coroutines.Dispatchers
@@ -440,66 +434,48 @@ fun M3UVideoCard(
           ) {
             if (sourceLabel != null) {
               SourceChip(label = sourceLabel, color = sourceColor ?: MaterialTheme.colorScheme.surfaceContainerHigh)
-              val chipBg = MaterialTheme.colorScheme.surfaceContainerHigh
-              val chipBgDark = chipBg.luminance() < 0.45f
               val fields =
-                buildList<Pair<String, PlaybackFormatBadge?>> {
+                buildList {
                   video?.let { media ->
-                    if (displayConfig.showSizeChip) add(media.sizeFormatted to null)
-                    if (displayConfig.showDurationField) add(media.durationFormatted to null)
+                    if (displayConfig.showSizeChip) add(media.sizeFormatted)
+                    if (displayConfig.showDurationField) add(media.durationFormatted)
                     if (displayConfig.showDateChip &&
                       media.dateModified > 0L
                     ) {
-                      add(formatVideoCardDate(media.dateModified) to null)
+                      add(formatVideoCardDate(media.dateModified))
                     }
                     if (!media.isAudio) {
                       if (displayConfig.showResolutionChip) {
-                        val res = media.resolution.substringBefore('@').trim()
-                        add(res to resolutionLabelBadge(res)?.takeIf { it.asset != null })
+                        add(media.resolution.substringBefore('@').trim())
                       }
                       if (displayConfig.showFramerateInResolution && media.fps.isFinite() && media.fps > 0f) {
-                        add("${media.fps} FPS" to null)
+                        add("${media.fps} FPS")
                       }
                       if (displayConfig.showCodecSupportIndicator) {
-                        add(media.videoCodec to videoCodecBadge(media.videoCodec)?.takeIf { it.asset != null })
+                        add(media.videoCodec)
                       }
                       if (showSubtitleIndicator && media.hasEmbeddedSubtitles) {
-                        val subCodecs =
+                        addAll(
                           media.subtitleCodec
                             .split(" ")
                             .filter(String::isNotBlank)
-                            .ifEmpty { listOf("TEXT") }
-                        subCodecs.forEach { sub ->
-                          add(sub to subtitleFormatBadge(codec = sub)?.takeIf { it.asset != null })
-                        }
+                            .ifEmpty { listOf("TEXT") },
+                        )
                       }
                     }
                   }
-                }.filter { (text, _) -> text.isNotBlank() && text != "--" && text != "0 B" }
-              fields.forEach { (field, badge) ->
-                Box(
+                }.filter { it.isNotBlank() && it != "--" && it != "0 B" }
+              fields.forEach { field ->
+                Text(
+                  text = field,
                   modifier =
                     Modifier
-                      .background(chipBg, AppShapeScale.small)
+                      .background(MaterialTheme.colorScheme.surfaceContainerHigh, AppShapeScale.small)
                       .padding(horizontal = 8.dp, vertical = 4.dp),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  if (badge != null) {
-                    FormatBadge(
-                      badge = badge,
-                      logoHeight = 13.dp,
-                      foreground = MaterialTheme.colorScheme.onSurface,
-                      darkBackground = chipBgDark,
-                    )
-                  } else {
-                    Text(
-                      text = field,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurface,
-                      maxLines = 1,
-                    )
-                  }
-                }
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                )
               }
             }
             if (showCategory && !groupTitle.isNullOrBlank()) {

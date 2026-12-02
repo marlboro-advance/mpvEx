@@ -584,7 +584,6 @@
   <string name="pref_section_animations">Animações</string>
   <string name="pref_anim_controls_style_title">Estilo de animação dos controles</string>
   <string name="pref_anim_video_open_title">Animação de abertura do vídeo</string>
-  <string name="pref_anim_screen_nav_style_title">Estilo de navegação entre telas</string>
   <string name="pref_anim_speed_title">Velocidade da animação</string>
   <string name="pref_anim_speed_very_fast">Muito rápida (%.1f×)</string>
   <string name="pref_anim_speed_fast">Rápida (%.1f×)</string>

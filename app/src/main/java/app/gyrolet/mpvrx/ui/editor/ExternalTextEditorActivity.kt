@@ -171,7 +171,8 @@ private fun ExternalTextEditorScreen(
   fun requestClose() {
     if (dirty) showDiscard = true else onClose()
   }
-  BackHandler { requestClose() }
+  // Without unsaved changes Android closes the editor itself, with its back animation.
+  BackHandler(enabled = dirty) { requestClose() }
 
   LaunchedEffect(uri) {
     loadError = null

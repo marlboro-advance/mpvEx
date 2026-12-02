@@ -858,7 +858,7 @@
   <string name="pref_section_animations">Animations</string>
   <string name="pref_anim_controls_style_title">Controls animation style</string>
   <string name="pref_anim_video_open_title">Video opening animation</string>
-  <string name="pref_anim_screen_nav_style_title">Screen transition style</string>
+  <string name="pref_anim_back_style_title">Back animation style</string>
   <string name="pref_anim_speed_title">Animation speed</string>
   <string name="pref_anim_speed_very_fast">Very fast (%.1f×)</string>
   <string name="pref_anim_speed_fast">Fast (%.1f×)</string>

@@ -11,14 +11,14 @@ package app.gyrolet.mpvrx.ui.browser
 
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -77,6 +77,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,7 +139,7 @@ import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassEffects
 import app.gyrolet.mpvrx.ui.liquidglass.rememberLiquidGlassSettings
-import app.gyrolet.mpvrx.ui.player.NavigationAnimStyle
+import app.gyrolet.mpvrx.ui.player.BackAnimationStyle
 import app.gyrolet.mpvrx.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
@@ -152,6 +153,9 @@ import app.gyrolet.mpvrx.ui.tv.TvSafeArea
 import app.gyrolet.mpvrx.ui.tv.tryRequestFocus
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.NavigationPager
+import app.gyrolet.mpvrx.ui.utils.NavigationPredictiveBackHandler
+import app.gyrolet.mpvrx.ui.utils.applyTabRevealMotion
+import app.gyrolet.mpvrx.ui.utils.backDirection
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.navigationDurationMillis
 import app.gyrolet.mpvrx.ui.utils.navigationTabAnimationSpec
@@ -231,7 +235,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val backStack = LocalBackStack.current
     val appearancePreferences = koinInject<AppearancePreferences>()
     val playerPreferences = koinInject<PlayerPreferences>()
-    val navStyle by playerPreferences.appNavStyle.collectAsState()
+    val navStyle by playerPreferences.appBackStyle.collectAsState()
     val animSpeed by playerPreferences.animationSpeed.collectAsState()
     val duration = navigationDurationMillis(animSpeed)
     val reduceMotion = AppMotion.shouldReduceMotion()
@@ -351,6 +355,11 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       }
     var tabNavigationJob by remember { mutableStateOf<Job?>(null) }
     val tabContentAlpha = remember { Animatable(1f) }
+    val tabBackPreview = remember { Animatable(0f) }
+    var tabBackDirection by remember { mutableIntStateOf(1) }
+    var tabJumpDirection by remember { mutableIntStateOf(1) }
+    val readingDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    val usesTabRevealMotion = navStyle == BackAnimationStyle.Peek || navStyle == BackAnimationStyle.Card
     var isDirectTabJumpInProgress by remember { mutableStateOf(false) }
 
     // Adjacent tabs are pre-composed for instant swipes, but not during startup: composing Music
@@ -430,7 +439,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             tabContentAlpha.stop()
             tabContentAlpha.snapTo(1f)
 
-            if (navStyle == NavigationAnimStyle.None || reduceMotion) {
+            if (reduceMotion) {
               isDirectTabJumpInProgress = true
               try {
                 pagerState.scrollToPage(targetIndex)
@@ -445,6 +454,12 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               )
             } else {
               isDirectTabJumpInProgress = true
+              tabJumpDirection =
+                when {
+                  tab == MainTab.HOME && tabBackPreview.value > 0f -> tabBackDirection
+                  targetIndex > currentIndex -> -readingDirection
+                  else -> readingDirection
+                }
               try {
                 // Fade the current destination out first. The actual pager jump happens while
                 // content is hidden, then the destination fades in after it has been composed.
@@ -457,6 +472,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     ),
                 )
                 pagerState.scrollToPage(targetIndex)
+                tabJumpDirection = -tabJumpDirection
                 withFrameNanos { }
                 tabContentAlpha.animateTo(
                   targetValue = 1f,
@@ -480,10 +496,26 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         pagerState.settledPage != 0 || pagerState.currentPage != 0 || pagerState.isScrollInProgress
       }
     }
-    // Register before page content: selection, search and nested navigation handle Back first.
-    BackHandler(enabled = backStack.lastOrNull() == MainScreen && shouldReturnHome) {
-      onTabSelected(MainTab.HOME)
+    fun settleTabBack() {
+      coroutineScope.launch {
+        tabBackPreview.animateTo(0f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
+      }
     }
+    // Register before page content: selection, search and nested navigation handle Back first.
+    NavigationPredictiveBackHandler(
+      enabled = backStack.lastOrNull() == MainScreen && shouldReturnHome,
+      onProgress = { event ->
+        if (!reduceMotion) {
+          tabBackDirection = backDirection(event.swipeEdge, readingDirection)
+          tabBackPreview.snapTo(event.progress)
+        }
+      },
+      onCancel = { settleTabBack() },
+      onBack = {
+        settleTabBack()
+        onTabSelected(MainTab.HOME)
+      },
+    )
     // TV: Back from page content first moves focus to the side rail (NuvioTV behaviour); once the
     // rail owns focus, Back falls through to the return-home handler above and then exits.
     BackHandler(enabled = showTvRail && backStack.lastOrNull() == MainScreen && !isTvRailFocused) {
@@ -634,7 +666,26 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   .fillMaxSize()
                   .padding(tvContentPadding)
                   .clipToBounds()
-                  .graphicsLayer { alpha = tabContentAlpha.value }
+                  .graphicsLayer {
+                    alpha = tabContentAlpha.value
+                    val backPreview = tabBackPreview.value
+                    if (!reduceMotion) {
+                      if (usesTabRevealMotion) {
+                        if (backPreview > 0f) {
+                          applyTabRevealMotion(navStyle, backPreview, tabBackDirection)
+                        } else if (alpha < 1f) {
+                          applyTabRevealMotion(navStyle, 1f - alpha, tabJumpDirection)
+                        }
+                      } else if (backPreview > 0f) {
+                        val scale = 1f - 0.08f * backPreview
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = TransformOrigin(if (tabBackDirection > 0) 0.9f else 0.1f, 0.5f)
+                        shape = RoundedCornerShape(24.dp.toPx() * backPreview)
+                        clip = true
+                      }
+                    }
+                  }
                   .nestedScroll(NavigationBarState.navScrollConnection)
                   .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier)
                   .then(
@@ -874,23 +925,15 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
           AnimatedVisibility(
             visible = showBottomNavigation,
             enter =
-              if (navStyle == NavigationAnimStyle.None) {
-                EnterTransition.None
-              } else {
-                slideInVertically(
-                  animationSpec = tween(duration, easing = FastOutSlowInEasing),
-                  initialOffsetY = { fullHeight -> fullHeight / 2 },
-                ) + fadeIn(tween((duration * 0.82f).roundToInt()))
-              },
+              slideInVertically(
+                animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                initialOffsetY = { fullHeight -> fullHeight / 2 },
+              ) + fadeIn(tween((duration * 0.82f).roundToInt())),
             exit =
-              if (navStyle == NavigationAnimStyle.None) {
-                ExitTransition.None
-              } else {
-                slideOutVertically(
-                  animationSpec = tween((duration * 0.78f).roundToInt(), easing = FastOutSlowInEasing),
-                  targetOffsetY = { fullHeight -> fullHeight / 2 },
-                ) + fadeOut(tween((duration * 0.62f).roundToInt()))
-              },
+              slideOutVertically(
+                animationSpec = tween((duration * 0.78f).roundToInt(), easing = FastOutSlowInEasing),
+                targetOffsetY = { fullHeight -> fullHeight / 2 },
+              ) + fadeOut(tween((duration * 0.62f).roundToInt())),
             modifier =
               Modifier
                 .fillMaxWidth()
@@ -953,14 +996,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                       } else {
                         NavigationBarState.navigationPillMaxMargin - 30.dp * NavigationBarState.navLabelVisibility
                       },
-                    animationSpec =
-                      if (navStyle ==
-                        NavigationAnimStyle.None
-                      ) {
-                        snap()
-                      } else {
-                        tween(300, easing = NavigationBarEasing)
-                      },
+                    animationSpec = tween(300, easing = NavigationBarEasing),
                     label = "navigation_margin",
                   )
                   val centerFraction =
@@ -972,14 +1008,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                           isMiniPlayerVisible && NavigationBarState.canPlaceMiniPlayerBesideNavigation(maxWidth) -> 0f
                           else -> 0.5f
                         },
-                      animationSpec =
-                        if (navStyle ==
-                          NavigationAnimStyle.None
-                        ) {
-                          snap()
-                        } else {
-                          tween(duration, easing = FastOutSlowInEasing)
-                        },
+                      animationSpec = tween(duration, easing = FastOutSlowInEasing),
                       label = "pill_alignment",
                     )
 
@@ -1083,9 +1112,7 @@ internal fun ExpressivePillNavigationBar(
 
   fun visualIndex(index: Int) = if (isRtl) visibleTabs.lastIndex - index else index
   val motion = remember(visibleTabs, isRtl) { NavigationJellyMotion(visualIndex(selectedIndex), visibleTabs.size) }
-  val playerPreferences = koinInject<PlayerPreferences>()
-  val navStyle by playerPreferences.appNavStyle.collectAsState()
-  val reducedMotion = AppMotion.shouldReduceMotion() || navStyle == NavigationAnimStyle.None
+  val reducedMotion = AppMotion.shouldReduceMotion()
   val density = LocalDensity.current
   val currentSelectedTab by rememberUpdatedState(selectedTab)
   val currentOnTabSelected by rememberUpdatedState(onTabSelected)

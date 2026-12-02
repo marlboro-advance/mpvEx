@@ -262,11 +262,11 @@ data class PlaylistAddVideosScreen(
     // The local video step replaces the source tabs with the folder's name.
     val onLocalVideoStep = selectedSourceTab == AddSourceTab.LOCAL && folder != null
 
-    BackHandler {
+    // Leaving the screen is the navigation host's Back, so the gesture can preview it.
+    BackHandler(enabled = selectionManager?.isInSelectionMode == true || onLocalVideoStep) {
       when {
         selectionManager?.isInSelectionMode == true -> selectionManager.clear()
-        onLocalVideoStep -> selectedFolder = null
-        else -> backstack.popSafely()
+        else -> selectedFolder = null
       }
     }
 

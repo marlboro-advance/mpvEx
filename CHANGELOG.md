@@ -4,6 +4,15 @@ These notes are written in plain English and focus on what changed for real use.
 
 ## Unreleased
 
+- **Predictive back everywhere:** Swiping back previews where it goes on Android 14 and newer: the
+  previous screen, the Home tab, the music player collapsing into the mini player, closing player
+  sheets, and leaving the player. The new **Back animation style** setting in **Settings →
+  Appearance** replaces the screen transition style. Choose **Expressive**, **Peek**, **Card**, or
+  **Soft fade**; the selected style also animates opening screens and switching tabs.
+- **Video opening and controls animations:** Each now has four styles plus **Off**. The opening
+  animations are **Fade**, **Cinematic**, **Iris**, and **Curtain**, and they start once the first
+  frame appears instead of uncovering a black screen. The controls styles are **Slide**, **Fade**,
+  **Cinematic**, and **Bounce**, and every controls style now follows **Animation speed**.
 - **Faster local browsing:** Folder, Tree, and Library show playable files before optional metadata
   finishes loading. Tree View and the hidden-folder picker can reach deeply nested `.nomedia` and
   dot folders without changing which folders are allowed by your hidden-folder settings.

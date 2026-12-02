@@ -270,14 +270,13 @@ data class NetworkBrowserScreen(
       }
     }
 
-    BackHandler {
-      when {
-        isSearching -> {
-          isSearching = false
-          searchQuery = ""
-        }
-        selectionManager.isInSelectionMode -> selectionManager.clear()
-        else -> backstack.popSafely()
+    // Leaving the screen is the navigation host's Back, so the gesture can preview it.
+    BackHandler(enabled = isSearching || selectionManager.isInSelectionMode) {
+      if (isSearching) {
+        isSearching = false
+        searchQuery = ""
+      } else {
+        selectionManager.clear()
       }
     }
 

@@ -584,7 +584,6 @@
   <string name="pref_section_animations">Animationen</string>
   <string name="pref_anim_controls_style_title">Animationsstil der Steuerelemente</string>
   <string name="pref_anim_video_open_title">Animation beim Öffnen eines Videos</string>
-  <string name="pref_anim_screen_nav_style_title">Navigationsstil der Bildschirme</string>
   <string name="pref_anim_speed_title">Animationsgeschwindigkeit</string>
   <string name="pref_anim_speed_very_fast">Sehr schnell (%.1f×)</string>
   <string name="pref_anim_speed_fast">Schnell (%.1f×)</string>

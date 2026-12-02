@@ -565,7 +565,6 @@
   <string name="pref_section_animations">एनिमेशन</string>
   <string name="pref_anim_controls_style_title">कंट्रोल्स एनिमेशन स्टाइल</string>
   <string name="pref_anim_video_open_title">वीडियो खोलने का एनिमेशन</string>
-  <string name="pref_anim_screen_nav_style_title">स्क्रीन नेविगेशन स्टाइल</string>
   <string name="pref_anim_speed_title">एनिमेशन स्पीड</string>
   <string name="pref_anim_speed_very_fast">बहुत तेज़ (%.1f×)</string>
   <string name="pref_anim_speed_fast">तेज़ (%.1f×)</string>

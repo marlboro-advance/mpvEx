@@ -259,11 +259,10 @@ class InAppMusicSheetState internal constructor(
     backStart = dragExpansion
   }
 
-  /** Predictive back previews the collapse by lowering the sheet a little. */
+  /** Predictive back collapses the sheet toward the mini player as far as the gesture travels. */
   internal fun backProgress(progress: Float) {
     if (!isDragging) return
-    val eased = 1f - (1f - progress.coerceIn(0f, 1f)).let { it * it }
-    dragExpansion = backStart * (1f - BACK_PREVIEW_FRACTION * eased)
+    dragExpansion = backStart * (1f - progress.coerceIn(0f, 1f))
   }
 
   internal fun endBack(committed: Boolean) {
@@ -320,7 +319,6 @@ class InAppMusicSheetState internal constructor(
     const val KEEP_WARM_MS = 4_000L
     const val CONTENT_TIMEOUT_MS = 1_200L
     const val PROJECTION_SECONDS = 0.18f
-    const val BACK_PREVIEW_FRACTION = 0.22f
   }
 }
 

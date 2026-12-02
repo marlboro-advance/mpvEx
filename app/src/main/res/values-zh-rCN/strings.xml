@@ -587,7 +587,6 @@
   <string name="pref_section_animations">动画</string>
   <string name="pref_anim_controls_style_title">控制项动画样式</string>
   <string name="pref_anim_video_open_title">视频打开动画</string>
-  <string name="pref_anim_screen_nav_style_title">屏幕导航样式</string>
   <string name="pref_anim_speed_title">动画速度</string>
   <string name="pref_anim_speed_very_fast">非常快（%.1f×）</string>
   <string name="pref_anim_speed_fast">快速（%.1f×）</string>

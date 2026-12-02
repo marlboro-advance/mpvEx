@@ -583,7 +583,6 @@
   <string name="pref_section_animations">アニメーション</string>
   <string name="pref_anim_controls_style_title">操作のアニメーションスタイル</string>
   <string name="pref_anim_video_open_title">動画を開くときのアニメーション</string>
-  <string name="pref_anim_screen_nav_style_title">画面移動のスタイル</string>
   <string name="pref_anim_speed_title">アニメーション速度</string>
   <string name="pref_anim_speed_very_fast">非常に速い（%.1f×）</string>
   <string name="pref_anim_speed_fast">速い（%.1f×）</string>

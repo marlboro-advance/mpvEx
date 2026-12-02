@@ -456,6 +456,9 @@ class PlayerActivity :
   private var predictivePlayerSheetDrag: PlayerSheetDrag? = null
   private var predictivePlayerSheetRestoreJob: Job? = null
 
+  // The controls' opacity when a back gesture started previewing the player leaving; NaN otherwise.
+  private var predictiveBackControlsAlpha = Float.NaN
+
   // The player shrinks itself into the mini player before finishing; see PlayerSheetTransitions.
   private var sheetCollapse = SheetCollapse.NONE
   private var finishAfterSheetCollapse = false
@@ -1126,6 +1129,9 @@ class PlayerActivity :
         return
       }
     }
+    // Only preview leaving when this Back leaves: not while it closes a panel, unlocks controls,
+    // or only asks to be pressed again.
+    if (predictiveBackControlsAlpha.isNaN() && !backLeavesPlayer()) return
     val root = binding.root
     val width = root.width
     val height = root.height
@@ -1138,12 +1144,23 @@ class PlayerActivity :
 
     root.animate().cancel()
     binding.controls.animate().cancel()
+    if (predictiveBackControlsAlpha.isNaN()) predictiveBackControlsAlpha = binding.controls.alpha
     root.pivotX = if (fromRightEdge) width.toFloat() else 0f
     root.pivotY = backEvent.touchY.coerceIn(0f, height.toFloat())
     root.scaleX = scale
     root.scaleY = scale
     root.translationX = direction * width * 0.04f * progress
-    binding.controls.alpha = 1f - (0.2f * progress)
+    binding.controls.alpha = predictiveBackControlsAlpha * (1f - (0.2f * progress))
+  }
+
+  /** Whether Back now leaves the player rather than changing something inside it. */
+  private fun backLeavesPlayer(): Boolean {
+    if (pendingBackNavigationBackgroundTransition) return false
+    if (viewModel.sheetShown.value != Sheets.None || viewModel.panelShown.value != Panels.None) return false
+    if (viewModel.areControlsLocked.value || (isTelevision && viewModel.controlsShown.value)) return false
+    if (!isReady || !gesturePreferences.confirmBackToExit.get()) return true
+    val previousPress = lastExitBackPressAtMs ?: return false
+    return android.os.SystemClock.elapsedRealtime() - previousPress in 0L..2_000L
   }
 
   private fun resetPredictiveBackProgress(animate: Boolean = true) {
@@ -1159,13 +1176,17 @@ class PlayerActivity :
         PlayerSheetTransitions.cancelDrag(active)
       }
     }
+    // Back presses without a preview (keys, TV remotes, Android 13 and older) leave the views alone.
+    val controlsAlpha = predictiveBackControlsAlpha
+    if (controlsAlpha.isNaN()) return
+    predictiveBackControlsAlpha = Float.NaN
     binding.root.animate().cancel()
     binding.controls.animate().cancel()
     if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
       binding.root.scaleX = 1f
       binding.root.scaleY = 1f
       binding.root.translationX = 0f
-      binding.controls.alpha = 1f
+      binding.controls.alpha = controlsAlpha
       return
     }
 
@@ -1178,7 +1199,7 @@ class PlayerActivity :
       .start()
     binding.controls
       .animate()
-      .alpha(1f)
+      .alpha(controlsAlpha)
       .setDuration(140L)
       .start()
   }
@@ -3185,7 +3206,7 @@ class PlayerActivity :
     setIntent(mediaIntent)
 
     if (isReady) {
-      viewModel.onVideoLoadCompleted()
+      viewModel.onVideoLoadCompleted(firstFrameShown = true)
     } else {
       viewModel.onVideoLoadStarted()
       // Notification re-entry can legitimately attach while mpv is still opening a remote file.
@@ -5356,7 +5377,8 @@ class PlayerActivity :
         if (!isReady) {
           isReady = true
         }
-        viewModel.onVideoLoadCompleted()
+        // Playback (re)started: the first frame is on screen, so the opening animation may reveal it.
+        viewModel.onVideoLoadCompleted(firstFrameShown = true)
       }
 
       MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
@@ -6482,7 +6504,8 @@ class PlayerActivity :
           }
           PlaybackSession.markForeground()
           isReady = PlaybackSession.state.value.phase == PlaybackPhase.READY
-          if (isReady) viewModel.onVideoLoadCompleted()
+          // Already playing: its picture is on screen.
+          if (isReady) viewModel.onVideoLoadCompleted(firstFrameShown = true)
           applyPlaybackBrightnessPolicy(isAudio = isCurrentMediaKnownAudio())
           applyLiveSessionOrientation(isAudioHint = isCurrentMediaKnownAudio())
           setOrientation()

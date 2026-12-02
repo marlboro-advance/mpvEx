@@ -4,20 +4,15 @@
 
 package app.gyrolet.mpvrx.ui.utils
 
-import androidx.activity.BackEventCompat
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,20 +32,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.NavigationEvent
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.NavigationBarState
+import app.gyrolet.mpvrx.ui.player.BackAnimationStyle
 import app.gyrolet.mpvrx.ui.player.LocalInAppMusicSheet
-import app.gyrolet.mpvrx.ui.player.NavigationAnimStyle
+import app.gyrolet.mpvrx.ui.player.PlayerSheetTransitions
 import app.gyrolet.mpvrx.ui.preferences.ScrollableSettingsScreen
 import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.ui.theme.LocalAppWallpaperActive
@@ -60,52 +62,10 @@ import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
-private val NavigationEnterEasing = CubicBezierEasing(0.05f, 0.70f, 0.10f, 1.00f)
-private val NavigationExitEasing = CubicBezierEasing(0.30f, 0.00f, 0.80f, 0.15f)
 internal val LocalCurrentScreen = staticCompositionLocalOf<Screen?> { null }
 
-/** The Appearance slider is a duration multiplier: smaller values finish sooner. */
-internal fun navigationDurationMillis(
-  speed: Float,
-  baseMillis: Int = 260,
-): Int = (baseMillis * (speed.takeIf { it.isFinite() } ?: 1f).coerceIn(0.25f, 2.5f)).roundToInt()
-
-private fun navigationSpringStiffness(
-  base: Float,
-  speed: Float,
-): Float {
-  val multiplier = (speed.takeIf { it.isFinite() } ?: 1f).coerceIn(0.25f, 2.5f)
-  return (base / (multiplier * multiplier)).coerceIn(110f, 2400f)
-}
-
-/** Native pager settling for taps: springy, cancellable and independent of screen composition. */
-internal fun navigationTabAnimationSpec(
-  style: NavigationAnimStyle,
-  speed: Float,
-): FiniteAnimationSpec<Float> =
-  when (style) {
-    NavigationAnimStyle.None -> tween(0)
-    NavigationAnimStyle.Minimal ->
-      tween(
-        durationMillis = navigationDurationMillis(speed, 170),
-        easing = NavigationEnterEasing,
-      )
-    NavigationAnimStyle.FlipFade ->
-      tween(
-        durationMillis = navigationDurationMillis(speed, 210),
-        easing = NavigationEnterEasing,
-      )
-    NavigationAnimStyle.Depth ->
-      spring(
-        dampingRatio = 0.92f,
-        stiffness = navigationSpringStiffness(560f, speed),
-      )
-    NavigationAnimStyle.Default ->
-      spring(
-        dampingRatio = 0.90f,
-        stiffness = navigationSpringStiffness(760f, speed),
-      )
-  }
+private val BackCardFallbackRadius = 24.dp
+private val BackCardElevation = 10.dp
 
 /** One host for full screens and nested panes, including system/predictive Back and saved state. */
 @Composable
@@ -133,16 +93,27 @@ internal fun ScreenNavDisplay(
   content: @Composable (Screen) -> Unit = { it.Content() },
 ) {
   val preferences = koinInject<PlayerPreferences>()
-  val style by preferences.appNavStyle.collectAsState()
+  val style by preferences.appBackStyle.collectAsState()
   val speed by preferences.animationSpeed.collectAsState()
   val reduceMotion = AppMotion.shouldReduceMotion()
   val layoutDirection = LocalLayoutDirection.current
   val musicSheet = LocalInAppMusicSheet.current
   val direction = if (layoutDirection == LayoutDirection.Ltr) 1 else -1
-  // With a wallpaper / animated background the entries are transparent, so a normal slide or
-  // cross-fade shows the outgoing and incoming screens on top of each other (ghosted titles,
-  // doubled lists, jumpy predictive back). Use a sequential fade-through there instead.
-  val wallpaperSeeThrough = LocalAppWallpaperActive.current && !opaqueBackground
+  val density = LocalDensity.current
+  val peekTravelPx = with(density) { PeekMaxTravel.roundToPx() }
+  val cardRadiusPx = with(density) { BackCardFallbackRadius.toPx() }
+  val cardElevationPx = with(density) { BackCardElevation.toPx() }
+  val view = LocalView.current
+  val backGesture = remember { BackGestureMemory() }
+  val backPreview = remember { BackPreviewState() }
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val wallpaperSeeThrough = wallpaperActive && !opaqueBackground
+  // Peek and Card need to show both pages. Give their moving pages the same wallpaper backing
+  // instead of forcing the same fade-through on every style.
+  val backsMovingPages =
+    wallpaperSeeThrough && !reduceMotion && (style == BackAnimationStyle.Peek || style == BackAnimationStyle.Card)
+  val wallpaperNeedsFadeThrough = wallpaperSeeThrough && !backsMovingPages
+  val surfaceBackground = MaterialTheme.colorScheme.background
 
   // Screens at/above [opaqueFrom] (Preferences, Appearance, Wallpaper editor...) draw an opaque
   // surface. Between two such screens the fade-through used for wallpaper mode fades one opaque
@@ -154,7 +125,7 @@ internal fun ScreenNavDisplay(
   // What the top of the stack was before the current transition began; only catches up once the
   // transition has finished, so a transition into the first opaque screen is not treated as opaque.
   var settledTopOpaque by remember { mutableStateOf(topOpaque) }
-  val settleMillis = navigationDurationMillis(speed) + 80
+  val settleMillis = navigationDurationMillis(speed, 440) + 80
   LaunchedEffect(topOpaque, settleMillis) {
     if (topOpaque != settledTopOpaque) {
       delay(settleMillis.toLong())
@@ -163,12 +134,28 @@ internal fun ScreenNavDisplay(
   }
   val solidHost = opaqueBackground || (topOpaque && settledTopOpaque)
   val backgroundColor by rememberUpdatedState(
-    if (solidHost) MaterialTheme.colorScheme.background else wallpaperAwareBackgroundColor(),
+    if (solidHost) surfaceBackground else wallpaperAwareBackgroundColor(),
   )
 
   /** True when the screen being navigated to, and the one being left, are both opaque. */
   fun opaqueToOpaque(targetIndex: Int): Boolean =
     opaqueBackground || (settledTopOpaque && opaqueFromIndex >= 0 && targetIndex >= opaqueFromIndex)
+
+  // Keep the existing fade-through for the other styles on transparent pages.
+  val slideThrough = !reduceMotion && style != BackAnimationStyle.SoftFade
+
+  fun backTransition(
+    @NavigationEvent.SwipeEdge edge: Int,
+    gesture: Boolean,
+    seeThrough: Boolean,
+  ): ContentTransform {
+    val leaving = backDirection(edge, direction)
+    return when {
+      seeThrough -> fadeThroughTransition(forward = false, speed, leaving, slideThrough)
+      reduceMotion -> softFadeTransition(speed)
+      else -> backNavigationTransition(style, leaving, speed, gesture, peekTravelPx)
+    }
+  }
 
   NavDisplay(
     backStack = backStack,
@@ -180,27 +167,44 @@ internal fun ScreenNavDisplay(
     },
     sizeTransform = null,
     transitionSpec = {
+      // Opening a screen, or a back gesture that was cancelled: no gesture is being finished.
+      if (initialState.key != targetState.key) backGesture.forget()
       // Push: the new screen is already the top of the stack. It must sit strictly above
       // [opaqueFrom], otherwise the screen being left is the transparent one.
       val bothOpaque = opaqueToOpaque(backStack.lastIndex) && backStack.lastIndex > opaqueFromIndex
-      screenNavTransition(true, style, speed, direction, reduceMotion, wallpaperSeeThrough && !bothOpaque)
+      when {
+        wallpaperNeedsFadeThrough && !bothOpaque -> fadeThroughTransition(forward = true, speed, direction, slideThrough)
+        reduceMotion -> softFadeTransition(speed)
+        else -> forwardNavigationTransition(style, direction, speed)
+      }
     },
     popTransitionSpec = {
-      // Pop: the stack already lost the screen being left, so the top is the destination.
-      val bothOpaque = opaqueToOpaque(backStack.lastIndex)
-      screenNavTransition(false, style, speed, direction, reduceMotion, wallpaperSeeThrough && !bothOpaque)
+      // Also asked while a gesture is held, for the screen it previews; the pop then continues
+      // the gesture's motion from wherever it left both screens.
+      val held = backGesture.takeIf { it.matches(initialState.key, targetState.key) }
+      when {
+        held?.suppressed == true -> EnterTransition.None togetherWith ExitTransition.None
+        held != null -> backTransition(held.edge, gesture = false, seeThrough = held.seeThrough)
+        else ->
+          // Pop: the stack already lost the screen being left, so the top is the destination.
+          backTransition(
+            edge = NavigationEvent.EDGE_NONE,
+            gesture = false,
+            seeThrough = wallpaperNeedsFadeThrough && !opaqueToOpaque(backStack.lastIndex),
+          )
+      }
     },
     predictivePopTransitionSpec = { edge: Int ->
       // Predictive back: the pop has not been committed yet, so the destination is one below the top.
-      val bothOpaque = opaqueToOpaque(backStack.lastIndex - 1)
-      screenNavTransition(
-        forward = false,
-        style = style,
-        speed = speed,
-        direction = if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1,
-        reduceMotion = reduceMotion,
-        seeThrough = wallpaperSeeThrough && !bothOpaque,
-      )
+      val seeThrough = wallpaperNeedsFadeThrough && !opaqueToOpaque(backStack.lastIndex - 1)
+      // The music sheet owns this Back; it collapses without previewing the screen beneath.
+      val suppressed = musicSheet?.isVisible == true
+      backGesture.record(initialState.key, targetState.key, edge, seeThrough, suppressed)
+      if (suppressed) {
+        EnterTransition.None togetherWith ExitTransition.None
+      } else {
+        backTransition(edge, gesture = true, seeThrough)
+      }
     },
     entryProvider = { route ->
       NavEntry(route) {
@@ -223,12 +227,50 @@ internal fun ScreenNavDisplay(
             !NavigationBarState.isInSelectionMode &&
             !scrollHandlesOverlay
         val inheritedClearance = LocalNavigationBarHeight.current
+        // While a back gesture is held, the screen it would return to waits in PreEnter.
+        val enterExit = LocalNavAnimatedContentScope.current.transition
+        if (enterExit.currentState == EnterExitState.PreEnter && enterExit.targetState == EnterExitState.PreEnter) {
+          DisposableEffect(backPreview, route) {
+            backPreview.previewed = route
+            onDispose { if (backPreview.previewed == route) backPreview.previewed = null }
+          }
+        }
+        val previewed = backPreview.previewed
+        val transitionInProgress =
+          previewed != null || enterExit.isRunning || enterExit.currentState != enterExit.targetState
+        val wallpaperBacking =
+          if (backsMovingPages && !entryOpaque && transitionInProgress) {
+            Modifier.drawBehind { PlayerSheetTransitions.drawAppWallpaper(this, view, surfaceBackground) }
+          } else {
+            Modifier
+          }
+        // The screen Back is taking away, from the first frame of a gesture until it has left.
+        val leaving =
+          route !in backStack ||
+            (route == backStack.lastOrNull() && previewed != null && previewed != route)
+        val liftsOff =
+          leaving &&
+            !reduceMotion &&
+            (style == BackAnimationStyle.Card || (style == BackAnimationStyle.Expressive && (entryOpaque || !wallpaperActive)))
+        val cardFraction by animateFloatAsState(
+          targetValue = if (liftsOff) 1f else 0f,
+          animationSpec = tween(if (liftsOff) 90 else 240),
+          label = "backCard",
+        )
         CompositionLocalProvider(
           LocalCurrentScreen provides route,
           LocalNavigationBarHeight provides if (insetByHost) 0.dp else inheritedClearance,
         ) {
           Surface(
-            Modifier.fillMaxSize(),
+            Modifier
+              .fillMaxSize()
+              .backNavigationCard(
+                view = view,
+                fraction = { cardFraction },
+                fallbackRadiusPx = cardRadiusPx,
+                elevationPx = cardElevationPx,
+                matchDisplayCorners = style == BackAnimationStyle.Expressive,
+              ).then(wallpaperBacking),
             color = androidx.compose.ui.graphics.Color.Transparent,
             contentColor = androidx.compose.material3.contentColorFor(entryColor),
           ) {
@@ -257,180 +299,25 @@ internal fun ScreenNavDisplay(
   )
 }
 
-private fun screenNavTransition(
+/** Transparent screens must not overlap: the old one is gone before the new one appears. */
+private fun fadeThroughTransition(
   forward: Boolean,
-  style: NavigationAnimStyle,
   speed: Float,
   direction: Int,
-  reduceMotion: Boolean,
-  seeThrough: Boolean = false,
+  slide: Boolean,
 ): ContentTransform {
-  val effectiveStyle =
-    if (reduceMotion && style != NavigationAnimStyle.None) NavigationAnimStyle.Minimal else style
   val duration = navigationDurationMillis(speed)
-  val alphaDuration = (duration * 0.72f).roundToInt().coerceAtLeast(1)
-
-  if (seeThrough && effectiveStyle != NavigationAnimStyle.None) {
-    // Outgoing screen is gone before the incoming one appears, so they never overlap.
-    val exitDuration = (duration * 0.30f).roundToInt().coerceAtLeast(1)
-    val enterDuration = (duration - exitDuration).coerceAtLeast(1)
-    val enter =
-      fadeIn(
-        tween(
-          durationMillis = enterDuration,
-          delayMillis = exitDuration,
-          easing = NavigationEnterEasing,
-        ),
-      )
-    val exit = fadeOut(tween(durationMillis = exitDuration, easing = NavigationExitEasing))
-    return if (effectiveStyle == NavigationAnimStyle.Minimal) {
-      enter togetherWith exit
-    } else {
-      val sign = if (forward) direction else -direction
-      (
-        enter +
-          slideInHorizontally(
-            animationSpec =
-              tween(
-                durationMillis = enterDuration,
-                delayMillis = exitDuration,
-                easing = NavigationEnterEasing,
-              ),
-          ) { fullWidth -> fullWidth * sign / 16 }
-      ) togetherWith exit
-    }
-  }
-
-  return when (effectiveStyle) {
-    NavigationAnimStyle.None -> EnterTransition.None togetherWith ExitTransition.None
-
-    NavigationAnimStyle.Minimal ->
-      fadeIn(
-        tween(
-          durationMillis = navigationDurationMillis(speed, 150),
-          easing = NavigationEnterEasing,
-        ),
-      ) togetherWith
-        fadeOut(
-          tween(
-            durationMillis = navigationDurationMillis(speed, 120),
-            easing = NavigationExitEasing,
-          ),
-        )
-
-    NavigationAnimStyle.FlipFade -> {
-      val exitDuration = (duration * 0.34f).roundToInt().coerceAtLeast(1)
-      val enterDuration = (duration - exitDuration).coerceAtLeast(1)
-      (
-        fadeIn(
-          tween(
-            durationMillis = enterDuration,
-            delayMillis = exitDuration,
-            easing = NavigationEnterEasing,
-          ),
-        ) +
-          scaleIn(
-            animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-            initialScale = 0.985f,
-          )
-      ) togetherWith
-        (
-          fadeOut(
-            tween(durationMillis = exitDuration, easing = NavigationExitEasing),
-          ) +
-            scaleOut(
-              animationSpec = tween(durationMillis = exitDuration, easing = NavigationExitEasing),
-              targetScale = 0.992f,
-            )
-        )
-    }
-
-    NavigationAnimStyle.Depth ->
-      if (forward) {
-        (
-          slideInHorizontally(
-            animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-          ) { fullWidth -> fullWidth * direction / 10 } +
-            scaleIn(
-              animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-              initialScale = 0.985f,
-            ) +
-            fadeIn(
-              tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
-            )
-        ) togetherWith
-          (
-            scaleOut(
-              animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-              targetScale = 0.945f,
-            ) +
-              fadeOut(
-                tween(durationMillis = alphaDuration, easing = NavigationExitEasing),
-                targetAlpha = 0.72f,
-              )
-          )
-      } else {
-        (
-          scaleIn(
-            animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-            initialScale = 0.945f,
-          ) +
-            fadeIn(
-              tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
-              initialAlpha = 0.72f,
-            )
-        ) togetherWith
-          (
-            slideOutHorizontally(
-              animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-            ) { fullWidth -> fullWidth * direction / 10 } +
-              scaleOut(
-                animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-                targetScale = 1.012f,
-              ) +
-              fadeOut(
-                tween(durationMillis = alphaDuration, easing = NavigationExitEasing),
-              )
-          )
-      }
-
-    NavigationAnimStyle.Default ->
-      if (forward) {
-        (
-          slideInHorizontally(
-            animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-          ) { fullWidth -> fullWidth * direction / 5 } +
-            fadeIn(
-              tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
-            )
-        ) togetherWith
-          (
-            slideOutHorizontally(
-              animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-            ) { fullWidth -> -fullWidth * direction / 12 } +
-              fadeOut(
-                tween(durationMillis = alphaDuration, easing = NavigationExitEasing),
-                targetAlpha = 0.90f,
-              )
-          )
-      } else {
-        (
-          slideInHorizontally(
-            animationSpec = tween(durationMillis = duration, easing = NavigationEnterEasing),
-          ) { fullWidth -> -fullWidth * direction / 12 } +
-            fadeIn(
-              tween(durationMillis = alphaDuration, easing = NavigationEnterEasing),
-              initialAlpha = 0.90f,
-            )
-        ) togetherWith
-          (
-            slideOutHorizontally(
-              animationSpec = tween(durationMillis = duration, easing = NavigationExitEasing),
-            ) { fullWidth -> fullWidth * direction / 5 } +
-              fadeOut(
-                tween(durationMillis = alphaDuration, easing = NavigationExitEasing),
-              )
-          )
-      }
-  }
+  val exitDuration = (duration * 0.30f).roundToInt().coerceAtLeast(1)
+  val enterDuration = (duration - exitDuration).coerceAtLeast(1)
+  val enterSpec = tween<Float>(durationMillis = enterDuration, delayMillis = exitDuration, easing = NavigationEnterEasing)
+  val enter = fadeIn(enterSpec)
+  val exit = fadeOut(tween(durationMillis = exitDuration, easing = NavigationExitEasing))
+  if (!slide) return enter togetherWith exit
+  val sign = if (forward) direction else -direction
+  return (
+    enter +
+      slideInHorizontally(
+        tween(durationMillis = enterDuration, delayMillis = exitDuration, easing = NavigationEnterEasing),
+      ) { fullWidth -> fullWidth * sign / 16 }
+  ) togetherWith exit
 }

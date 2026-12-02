@@ -10,7 +10,6 @@
 package app.gyrolet.mpvrx.ui.framecapture
 
 import android.app.Application
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -134,8 +133,6 @@ data class SnapshotDetailScreen(
     // The viewer keeps the system bars. §4.4 asked for an immersive full screen here, but hiding the
     // status bar on a still image is more disorienting than it is immersive — and the overlay already
     // pads past the bars, so nothing has to be repositioned for them.
-    BackHandler { backStack.popSafely() }
-
     Box(
       modifier =
         Modifier

@@ -57,7 +57,7 @@ import app.gyrolet.mpvrx.ui.components.AppToastType
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.ControlsAnimationStyle
-import app.gyrolet.mpvrx.ui.player.NavigationAnimStyle
+import app.gyrolet.mpvrx.ui.player.BackAnimationStyle
 import app.gyrolet.mpvrx.ui.player.VideoOpenAnimation
 import app.gyrolet.mpvrx.ui.preferences.components.PreferenceAction
 import app.gyrolet.mpvrx.ui.preferences.components.RestartRequiredDialog
@@ -1136,18 +1136,18 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                 )
               }
 
-              val appNavStyle by playerPreferences.appNavStyle.collectAsState()
+              val backStyle by playerPreferences.appBackStyle.collectAsState()
               ExpressivePreferenceTile(index = 2, itemCount = 4) {
                 ListPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_anim_screen_nav_style_title),
-                  value = appNavStyle,
-                  onValueChange = playerPreferences.appNavStyle::set,
-                  values = NavigationAnimStyle.entries,
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_anim_back_style_title),
+                  value = backStyle,
+                  onValueChange = playerPreferences.appBackStyle::set,
+                  values = BackAnimationStyle.entries,
                   valueToText = { AnnotatedString(it.displayName) },
-                  title = { Text(stringResource(R.string.pref_anim_screen_nav_style_title)) },
+                  title = { Text(stringResource(R.string.pref_anim_back_style_title)) },
                   summary = {
                     Text(
-                      appNavStyle.displayName,
+                      backStyle.displayName,
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },

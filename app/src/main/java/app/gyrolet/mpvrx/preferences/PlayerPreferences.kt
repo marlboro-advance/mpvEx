@@ -12,8 +12,8 @@ package app.gyrolet.mpvrx.preferences
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
 import app.gyrolet.mpvrx.preferences.preference.getEnum
 import app.gyrolet.mpvrx.ui.player.AmbientStyle
+import app.gyrolet.mpvrx.ui.player.BackAnimationStyle
 import app.gyrolet.mpvrx.ui.player.ControlsAnimationStyle
-import app.gyrolet.mpvrx.ui.player.NavigationAnimStyle
 import app.gyrolet.mpvrx.ui.player.PlayerOrientation
 import app.gyrolet.mpvrx.ui.player.PostProcessingPreset
 import app.gyrolet.mpvrx.ui.player.RepeatMode
@@ -409,14 +409,17 @@ class PlayerPreferences(
 
   // ── Animation settings ──────────────────────────────────────────────────
 
-  /** Style used for controls appearing / disappearing. Default = original slide+fade behaviour. */
+  /** How the player controls appear and disappear. Default = slide and fade. */
   val controlsAnimStyle = preferenceStore.getEnum("controls_anim_style", ControlsAnimationStyle.Default)
 
-  /** Animation played when a video first opens. Default = no overlay. */
-  val videoOpenAnimation = preferenceStore.getEnum("video_open_animation", VideoOpenAnimation.Default)
+  /** How a video is revealed once it starts. Off by default. */
+  val videoOpenAnimation = preferenceStore.getEnum("video_open_animation", VideoOpenAnimation.None)
 
-  /** Screen/pane transition style. None also disables programmatic tab animations. */
-  val appNavStyle = preferenceStore.getEnum("app_nav_style", NavigationAnimStyle.Default)
+  /**
+   * How screens open, close and change tabs. Back gestures preview the same motion as a Back
+   * press, so this is also the predictive back animation.
+   */
+  val appBackStyle = preferenceStore.getEnum("app_back_style", BackAnimationStyle.Expressive)
 
   /** Animation duration multiplier (0.5 = twice as fast, 2.0 = twice as slow). */
   val animationSpeed = preferenceStore.getFloat("animation_speed", 1.0f)
@@ -427,6 +430,26 @@ class PlayerPreferences(
       preferenceStore.getBoolean("enable_video_mini_player"),
       preferenceStore.getBoolean("video_background_only_when_screen_off"),
     ).filter { it.isSet() }.forEach { it.delete() }
+
+    // The opening and controls animations kept four styles each; map the removed ones.
+    val legacyOpenAnimation = preferenceStore.getString("video_open_animation")
+    when (legacyOpenAnimation.get()) {
+      "Default" -> legacyOpenAnimation.delete()
+      "ZoomBurst" -> legacyOpenAnimation.set(VideoOpenAnimation.Iris.name)
+    }
+    val legacyControlsAnimation = preferenceStore.getString("controls_anim_style")
+    if (legacyControlsAnimation.get() == "FluidExpand") {
+      legacyControlsAnimation.set(ControlsAnimationStyle.Cinematic.name)
+    }
+
+    // The screen transition style became the navigation animation; Soft fade is the one it kept.
+    val legacyScreenTransition = preferenceStore.getString("app_nav_style")
+    if (legacyScreenTransition.isSet()) {
+      if (legacyScreenTransition.get() == "Minimal" && !appBackStyle.isSet()) {
+        appBackStyle.set(BackAnimationStyle.SoftFade)
+      }
+      legacyScreenTransition.delete()
+    }
 
     // "PiP on home gesture only" became "Back enters picture-in-picture", its inverse.
     val pipOnHomeGestureOnly = preferenceStore.getBoolean("auto_pip_home_gesture_only")

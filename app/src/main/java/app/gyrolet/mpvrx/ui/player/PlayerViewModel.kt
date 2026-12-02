@@ -3676,14 +3676,16 @@ class PlayerViewModel(
       it.copy(
         loadToken = it.loadToken + 1,
         isWaitingForVideo = true,
+        firstFrameShown = false,
       )
     }
   }
 
-  fun onVideoLoadCompleted() {
+  /** [firstFrameShown]: playback has started, so the video's first frame is on screen. */
+  fun onVideoLoadCompleted(firstFrameShown: Boolean = false) {
     _videoOpenAnimationState.update { current ->
-      if (current.isWaitingForVideo) {
-        current.copy(isWaitingForVideo = false)
+      if (current.isWaitingForVideo || (firstFrameShown && !current.firstFrameShown)) {
+        current.copy(isWaitingForVideo = false, firstFrameShown = current.firstFrameShown || firstFrameShown)
       } else {
         current
       }

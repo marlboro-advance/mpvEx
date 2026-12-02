@@ -174,11 +174,11 @@ data object SecureFolderAddFilesScreen : Screen {
       }
     }
 
-    BackHandler {
+    // Leaving the screen is the navigation host's Back, so the gesture can preview it.
+    BackHandler(enabled = selectionManager?.isInSelectionMode == true || folder != null) {
       when {
         selectionManager?.isInSelectionMode == true -> selectionManager.clear()
-        folder != null -> selectedFolder = null
-        else -> backstack.popSafely()
+        else -> selectedFolder = null
       }
     }
 

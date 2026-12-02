@@ -10,7 +10,6 @@
 package app.gyrolet.mpvrx.ui.securefolder
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -240,11 +239,11 @@ data object SecureFolderGateScreen : Screen {
       }
     }
 
-    // Covers the system back gesture/button too, not just the topbar arrow — same keyboard-hide
-    // fix as onBackClick below, since either path can leave the IME lingering over the next screen.
-    BackHandler {
-      keyboardController?.hide()
-      backstack.popSafely()
+    // System Back is the navigation host's, so its gesture can preview the screen beneath. Hide
+    // the keyboard once this screen is covered or popped; like onBackClick below, it must not
+    // linger over the next screen.
+    LaunchedEffect(isGateOnTop) {
+      if (!isGateOnTop) keyboardController?.hide()
     }
 
     Scaffold(

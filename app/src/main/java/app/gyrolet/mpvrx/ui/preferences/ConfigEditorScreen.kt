@@ -120,7 +120,8 @@ data class ConfigEditorScreen(
       }
     }
 
-    BackHandler { requestClose() }
+    // Without unsaved changes, leaving is the navigation host's Back, which the gesture previews.
+    BackHandler(enabled = hasUnsavedChanges) { requestClose() }
 
     LaunchedEffect(configText, hasUnsavedChanges) {
       if (hasUnsavedChanges) {

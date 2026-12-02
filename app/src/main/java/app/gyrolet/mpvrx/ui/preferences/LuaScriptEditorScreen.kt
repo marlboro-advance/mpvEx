@@ -200,7 +200,8 @@ data class LuaScriptEditorScreen(
       }
     }
 
-    BackHandler {
+    // Without unsaved changes, leaving is the navigation host's Back, which the gesture previews.
+    BackHandler(enabled = isFullscreen || hasUnsavedChanges) {
       if (isFullscreen) {
         isFullscreen = false
       } else {

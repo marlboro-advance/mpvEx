@@ -4,7 +4,9 @@
 
 package app.gyrolet.mpvrx.ui.utils
 
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -35,13 +38,14 @@ import androidx.compose.ui.semantics.semantics
 import app.gyrolet.mpvrx.preferences.GesturePreferences
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
+import app.gyrolet.mpvrx.ui.player.BackAnimationStyle
 import app.gyrolet.mpvrx.ui.player.LocalInAppMusicSheet
-import app.gyrolet.mpvrx.ui.player.NavigationAnimStyle
 import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.ui.tv.isTelevision
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
 /** Page interaction is separate from the host lifecycle: swiping must not resume/rescan a library. */
@@ -69,6 +73,39 @@ internal fun NavigationBackHandler(
 }
 
 /**
+ * [NavigationBackHandler] that also reports a back gesture's progress, for Back that changes the
+ * page in place. [onCancel] runs when the gesture is abandoned or the music sheet takes it.
+ */
+@Composable
+internal fun NavigationPredictiveBackHandler(
+  enabled: Boolean = true,
+  onProgress: suspend (BackEventCompat) -> Unit,
+  onCancel: () -> Unit,
+  onBack: () -> Unit,
+) {
+  val musicSheet = LocalInAppMusicSheet.current
+  val currentOnProgress by rememberUpdatedState(onProgress)
+  val currentOnCancel by rememberUpdatedState(onCancel)
+  val currentOnBack by rememberUpdatedState(onBack)
+  PredictiveBackHandler(
+    enabled = enabled && LocalNavigationPageActive.current && musicSheet?.isVisible != true,
+  ) { events ->
+    try {
+      events.collect { event -> currentOnProgress(event) }
+    } catch (cancelled: CancellationException) {
+      currentOnCancel()
+      throw cancelled
+    }
+    if (musicSheet?.isVisible == true) {
+      currentOnCancel()
+      musicSheet.collapse()
+    } else {
+      currentOnBack()
+    }
+  }
+}
+
+/**
  * Native finger-following page scrolling. Visual treatment is applied in a graphics layer so
  * swipes do not trigger relayout/recomposition of expensive media-library screens.
  *
@@ -92,7 +129,7 @@ internal fun NavigationPager(
   val playerPreferences = koinInject<PlayerPreferences>()
   val nestedTabSwipesEnabled by gesturePreferences.nestedTabSwipesEnabled.collectAsState()
   val mainPageSwipesEnabled by gesturePreferences.mainPageSwipesEnabled.collectAsState()
-  val style by playerPreferences.appNavStyle.collectAsState()
+  val style by playerPreferences.appBackStyle.collectAsState()
   val reduceMotion = AppMotion.shouldReduceMotion()
   val isTelevision = isTelevision()
   val isNestedPager = LocalNavigationPagerPresent.current
@@ -138,7 +175,7 @@ internal fun NavigationPager(
 @Composable
 internal fun rememberTabNavigation(state: PagerState): (Int) -> Unit {
   val preferences = koinInject<PlayerPreferences>()
-  val style by preferences.appNavStyle.collectAsState()
+  val style by preferences.appBackStyle.collectAsState()
   val speed by preferences.animationSpeed.collectAsState()
   val reduceMotion = AppMotion.shouldReduceMotion()
   val scope = rememberCoroutineScope()
@@ -154,7 +191,7 @@ internal fun rememberTabNavigation(state: PagerState): (Int) -> Unit {
       if (!isAlreadySettled) {
         job =
           scope.launch {
-            if (style == NavigationAnimStyle.None || reduceMotion) {
+            if (reduceMotion) {
               state.scrollToPage(page)
             } else {
               state.animateScrollToPage(
@@ -172,7 +209,7 @@ internal fun rememberTabNavigation(state: PagerState): (Int) -> Unit {
 private fun BrowserTabPage(
   pagerState: PagerState,
   page: Int,
-  style: NavigationAnimStyle,
+  style: BackAnimationStyle,
   reduceMotion: Boolean,
   activePageFocusRequester: FocusRequester?,
   content: @Composable () -> Unit,
@@ -185,40 +222,14 @@ private fun BrowserTabPage(
   // State is read from the layer block so a drag invalidates only the render layer, not the
   // media-library composition. All effects are alpha/scale transforms and remain GPU-friendly.
   val motionModifier =
-    if (reduceMotion || style == NavigationAnimStyle.None) {
+    if (reduceMotion) {
       Modifier
     } else {
       Modifier.graphicsLayer {
         val signedOffset =
           ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
             .coerceIn(-1f, 1f)
-        val distance = abs(signedOffset)
-
-        when (style) {
-          NavigationAnimStyle.None -> Unit
-          NavigationAnimStyle.Minimal -> {
-            alpha = 1f - (0.10f * distance)
-          }
-          NavigationAnimStyle.FlipFade -> {
-            alpha = 1f - (0.28f * distance)
-            val scale = 1f - (0.012f * distance)
-            scaleX = scale
-            scaleY = scale
-          }
-          NavigationAnimStyle.Depth -> {
-            alpha = 1f - (0.18f * distance)
-            val scale = 1f - (0.035f * distance)
-            scaleX = scale
-            scaleY = scale
-            translationY = size.height * 0.012f * distance
-          }
-          NavigationAnimStyle.Default -> {
-            alpha = 1f - (0.06f * distance)
-            val scale = 1f - (0.010f * distance)
-            scaleX = scale
-            scaleY = scale
-          }
-        }
+        applyTabPageMotion(style, abs(signedOffset))
       }
     }
 
