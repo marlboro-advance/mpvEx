@@ -166,30 +166,6 @@ internal fun normalizeMediaInfoAudioCodec(
   }
 }
 
-internal fun streamFormatBadge(
-  streamTypeLabel: String,
-  format: String,
-  formatProfile: String,
-  codecId: String,
-): PlaybackFormatBadge? {
-  val trimmed = format.trim().takeIf { it.isNotEmpty() && !it.equals("Unknown", ignoreCase = true) } ?: return null
-  return when {
-    streamTypeLabel.contains("Video", ignoreCase = true) ->
-      videoCodecBadge(normalizeMediaInfoVideoCodec(trimmed, formatProfile, codecId))?.takeIf { it.asset != null }
-    streamTypeLabel.contains("Audio", ignoreCase = true) ->
-      audioFormatBadges(
-        codec = normalizeMediaInfoAudioCodec(trimmed, formatProfile, codecId),
-        profile = "$trimmed / $formatProfile",
-        metadata = null,
-        title = null,
-      ).firstOrNull { it.asset != null }
-    streamTypeLabel.contains("Image", ignoreCase = true) ->
-      imageFormatBadge(trimmed)
-    else ->
-      subtitleFormatBadge(codec = trimmed, codecDescription = codecId)
-  }
-}
-
 internal fun MediaInfoOps.TextStreamInfo.formatBadges(): List<PlaybackFormatBadge> {
   val formatBadge =
     subtitleFormatBadge(

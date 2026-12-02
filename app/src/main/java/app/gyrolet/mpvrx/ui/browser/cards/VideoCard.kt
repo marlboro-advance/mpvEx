@@ -71,7 +71,6 @@ import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.tvContextMenu
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.mimeTypeFormatBadge
-import app.gyrolet.mpvrx.ui.player.resolutionLabelBadge
 import app.gyrolet.mpvrx.ui.player.subtitleFormatBadge
 import app.gyrolet.mpvrx.ui.player.videoCodecBadge
 import app.gyrolet.mpvrx.ui.theme.AppShapeScale
@@ -592,12 +591,6 @@ fun VideoCard(
             }
 
             if (isGridMode && ((showResolutionChip && hasResolution) || (showFramerateInResolution && hasFps))) {
-              val gridResBadge =
-                if (showResolutionChip && hasResolution) {
-                  remember(resolutionBase) { resolutionLabelBadge(resolutionBase) }
-                } else {
-                  null
-                }
               val displayResolution =
                 if (showResolutionChip && hasResolution) resolutionText else "$fpsOnly FPS"
               Box(
@@ -608,33 +601,11 @@ fun VideoCard(
                     .cardOverlay()
                     .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
-                if (gridResBadge?.asset != null) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                  ) {
-                    FormatBadge(
-                      badge = gridResBadge,
-                      logoHeight = 12.dp,
-                      foreground = Color.White,
-                      darkBackground = true,
-                      colorize = false,
-                    )
-                    if (showFramerateInResolution && hasFps) {
-                      Text(
-                        text = "@$fpsOnly",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                      )
-                    }
-                  }
-                } else {
-                  Text(
-                    text = displayResolution,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                  )
-                }
+                Text(
+                  text = displayResolution,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White,
+                )
               }
             }
 
@@ -758,44 +729,17 @@ fun VideoCard(
 
               if (!isGridMode && showResolutionChip && !video.isAudio) {
                 if (hasResolution) {
-                  val resBadge = remember(resolutionBase) { resolutionLabelBadge(resolutionBase) }
-                  val chipBgDark = MaterialTheme.colorScheme.surfaceContainerHigh.luminance() < 0.45f
-                  Box(
+                  Text(
+                    resolutionText,
+                    style = MaterialTheme.typography.labelSmall,
                     modifier =
                       Modifier
                         .background(
                           MaterialTheme.colorScheme.surfaceContainerHigh,
                           AppShapeScale.small,
                         ).padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    if (resBadge?.asset != null) {
-                      Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                      ) {
-                        FormatBadge(
-                          badge = resBadge,
-                          logoHeight = 13.dp,
-                          foreground = MaterialTheme.colorScheme.onSurface,
-                          darkBackground = chipBgDark,
-                        )
-                        if (showFramerateInResolution && hasFps) {
-                          Text(
-                            text = "@$fpsOnly",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                          )
-                        }
-                      }
-                    } else {
-                      Text(
-                        resolutionText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                      )
-                    }
-                  }
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
                 }
               }
               if (!video.isAudio && showFramerateInResolution && hasFps && !(showResolutionChip && hasResolution)) {
@@ -1133,44 +1077,17 @@ fun VideoCard(
                 // Resolution and Framerate logic (List view)
                 if (showResolutionChip && !video.isAudio) {
                   if (hasResolution) {
-                    val resBadge = remember(resolutionBase) { resolutionLabelBadge(resolutionBase) }
-                    val chipBgDark = MaterialTheme.colorScheme.surfaceContainerHigh.luminance() < 0.45f
-                    Box(
+                    Text(
+                      resolutionText,
+                      style = MaterialTheme.typography.labelSmall,
                       modifier =
                         Modifier
                           .background(
                             MaterialTheme.colorScheme.surfaceContainerHigh,
                             AppShapeScale.small,
                           ).padding(horizontal = 8.dp, vertical = 4.dp),
-                      contentAlignment = Alignment.Center,
-                    ) {
-                      if (resBadge?.asset != null) {
-                        Row(
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                          FormatBadge(
-                            badge = resBadge,
-                            logoHeight = 13.dp,
-                            foreground = MaterialTheme.colorScheme.onSurface,
-                            darkBackground = chipBgDark,
-                          )
-                          if (showFramerateInResolution && hasFps) {
-                            Text(
-                              text = "@$fpsOnly",
-                              style = MaterialTheme.typography.labelSmall,
-                              color = MaterialTheme.colorScheme.onSurface,
-                            )
-                          }
-                        }
-                      } else {
-                        Text(
-                          resolutionText,
-                          style = MaterialTheme.typography.labelSmall,
-                          color = MaterialTheme.colorScheme.onSurface,
-                        )
-                      }
-                    }
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
                   }
                 }
                 if (!video.isAudio && showFramerateInResolution && hasFps && !(showResolutionChip && hasResolution)) {

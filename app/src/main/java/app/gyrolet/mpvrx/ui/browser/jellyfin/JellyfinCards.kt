@@ -1547,8 +1547,7 @@ fun JellyfinPosterCard(
       }
 
       // Top badge: Quality on left
-      val posterQualityBadges = remember(item.videoResolution, item.videoHdrType) { item.qualityFormatBadges() }
-      if (posterQualityBadges.isNotEmpty()) {
+      item.qualityBadge?.let { qBadge ->
         Surface(
           shape = RoundedCornerShape(4.dp),
           color = Color.Black.copy(alpha = 0.7f),
@@ -1557,33 +1556,13 @@ fun JellyfinPosterCard(
               .align(Alignment.TopStart)
               .padding(6.dp),
         ) {
-          MediaFormatBadges(
-            badges = posterQualityBadges,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-            foreground = Color.White,
-            background = Color.Black,
-            logoHeight = 11.dp,
-            badgeSpacing = 4.dp,
+          Text(
+            text = qBadge,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+            // Always-dark accent: colorScheme.primary is too dark for the black scrim in light mode.
+            color = (LocalDarkAppColorScheme.current ?: MaterialTheme.colorScheme).primary,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
           )
-        }
-      } else {
-        item.qualityBadge?.let { qBadge ->
-          Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = Color.Black.copy(alpha = 0.7f),
-            modifier =
-              Modifier
-                .align(Alignment.TopStart)
-                .padding(6.dp),
-          ) {
-            Text(
-              text = qBadge,
-              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-              // Always-dark accent: colorScheme.primary is too dark for the black scrim in light mode.
-              color = (LocalDarkAppColorScheme.current ?: MaterialTheme.colorScheme).primary,
-              modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-            )
-          }
         }
       }
 

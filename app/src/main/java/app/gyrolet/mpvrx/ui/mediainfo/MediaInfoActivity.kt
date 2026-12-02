@@ -79,7 +79,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -103,8 +102,6 @@ import app.gyrolet.mpvrx.presentation.components.ConnectedInfoStatCard
 import app.gyrolet.mpvrx.ui.browser.dialogs.VideoCompressorOverlay
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
-import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
-import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.MediaFormatBadges
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.imageFormatBadge
@@ -1258,9 +1255,7 @@ internal object MediaInfoDetails {
   @Composable
   private fun StreamCard(
     title: String,
-    badge: String?,
-    formatBadge: PlaybackFormatBadge? = null,
-    language: String? = null,
+    formatLabel: String?,
     icon: app.gyrolet.mpvrx.ui.icons.AppIcon,
     headerBgColor: Color,
     headerTextColor: Color,
@@ -1298,7 +1293,7 @@ internal object MediaInfoDetails {
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = headerTextColor)
           }
           // Keep the title and format together, rather than forcing the title to wrap
-          // around a wide codec/language badge and the trailing copy action.
+          // around a wide format label and the trailing copy action.
           Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1308,41 +1303,18 @@ internal object MediaInfoDetails {
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = headerTextColor,
             )
-            if (badge != null) {
+            if (formatLabel != null) {
               Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = headerTextColor.copy(alpha = 0.12f),
               ) {
-                if (formatBadge?.asset != null) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    FormatBadge(
-                      badge = formatBadge,
-                      logoHeight = 15.dp,
-                      foreground = headerTextColor,
-                      darkBackground = headerBgColor.luminance() < 0.45f,
-                      colorize = false,
-                    )
-                    if (!language.isNullOrBlank()) {
-                      Text(
-                        text = "($language)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = headerTextColor,
-                      )
-                    }
-                  }
-                } else {
-                  Text(
-                    text = badge,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = headerTextColor,
-                    softWrap = true,
-                  )
-                }
+                Text(
+                  text = formatLabel,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                  color = headerTextColor,
+                  softWrap = true,
+                )
               }
             }
           }
@@ -1477,7 +1449,7 @@ internal object MediaInfoDetails {
         val format = value("Format") ?: "Unknown"
         val language = value("Language")
 
-        val badgeLabel = if (language != null) "$format ($language)" else format
+        val formatLabel = if (language != null) "$format ($language)" else format
 
         val (headerBgColor, headerTextColor, icon) =
           when {
@@ -1509,15 +1481,7 @@ internal object MediaInfoDetails {
 
         StreamCard(
           title = "$streamTypeLabel #${index + 1}",
-          badge = badgeLabel,
-          formatBadge =
-            streamFormatBadge(
-              streamTypeLabel,
-              format,
-              formatProfile = value("Format profile").orEmpty(),
-              codecId = value("Codec ID").orEmpty(),
-            ),
-          language = language,
+          formatLabel = formatLabel,
           icon = icon,
           headerBgColor = headerBgColor,
           headerTextColor = headerTextColor,
@@ -1815,7 +1779,7 @@ internal object MediaInfoDetails {
       sections.forEach { section ->
         StreamCard(
           title = section.name,
-          badge = null,
+          formatLabel = null,
           icon = Icons.RoundedFilled.Tune,
           headerBgColor = MaterialTheme.colorScheme.secondary,
           headerTextColor = MaterialTheme.colorScheme.onSecondary,
