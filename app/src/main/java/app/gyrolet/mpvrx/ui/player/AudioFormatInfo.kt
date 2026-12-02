@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.gyrolet.mpvrx.ui.player
 
+import androidx.annotation.StringRes
+import app.gyrolet.mpvrx.R
 import java.util.Locale
 
-enum class AudioQuality {
-  HiRes,
-  Lossless,
-  Lossy,
-  Dsd,
-  Unknown,
+enum class AudioQuality(
+  @StringRes internal val labelRes: Int,
+) {
+  HiRes(R.string.audio_quality_hi_res),
+  Lossless(R.string.audio_quality_lossless),
+  Lossy(R.string.audio_quality_lossy),
+  Dsd(R.string.audio_quality_dsd),
+  Unknown(R.string.audio_quality_audio),
 }
 
 internal enum class AudioFormatLogo(

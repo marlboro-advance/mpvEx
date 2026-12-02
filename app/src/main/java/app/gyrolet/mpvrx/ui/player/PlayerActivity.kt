@@ -5120,7 +5120,7 @@ class PlayerActivity :
       PlaybackSession.state.value.currentItem
         ?.audiobook != null
     if (AudiobookPlayback.handleEndOfFile()) return
-    val repeatMode = if (isAudiobook) RepeatMode.OFF else viewModel.repeatMode.value
+    val repeatMode = if (isAudiobook) RepeatMode.OFF else PlaybackSession.queue.value.repeatMode
     if (repeatMode == RepeatMode.ONE) {
       restartCurrentAtEof()
       return

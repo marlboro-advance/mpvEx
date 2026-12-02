@@ -7810,12 +7810,12 @@ class PlayerViewModel(
   }
 
   fun cycleRepeatMode() {
-    val hasPlaylist = PlaybackSession.queue.value.isExplicitQueue
+    val queue = PlaybackSession.queue.value
 
     _repeatMode.value =
-      when (_repeatMode.value) {
+      when (queue.repeatMode) {
         RepeatMode.OFF -> RepeatMode.ONE
-        RepeatMode.ONE -> if (hasPlaylist) RepeatMode.ALL else RepeatMode.OFF
+        RepeatMode.ONE -> if (queue.isExplicitQueue) RepeatMode.ALL else RepeatMode.OFF
         RepeatMode.ALL -> RepeatMode.OFF
       }
 
@@ -7828,7 +7828,7 @@ class PlayerViewModel(
   }
 
   fun toggleShuffle() {
-    _shuffleEnabled.value = !_shuffleEnabled.value
+    _shuffleEnabled.value = !PlaybackSession.queue.value.shuffleEnabled
 
     // Persist the shuffle state
     playerPreferences.shuffleEnabled.set(_shuffleEnabled.value)

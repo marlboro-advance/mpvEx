@@ -1133,16 +1133,7 @@ fun AudioPlayerControls(
         )
       }
     }
-  val qualityLabel =
-    stringResource(
-      when (audioFormatInfo?.quality ?: AudioQuality.Unknown) {
-        AudioQuality.HiRes -> R.string.audio_quality_hi_res
-        AudioQuality.Lossless -> R.string.audio_quality_lossless
-        AudioQuality.Lossy -> R.string.audio_quality_lossy
-        AudioQuality.Dsd -> R.string.audio_quality_dsd
-        AudioQuality.Unknown -> R.string.audio_quality_audio
-      },
-    )
+  val qualityLabel = stringResource((audioFormatInfo?.quality ?: AudioQuality.Unknown).labelRes)
   var showAudioFormatDetails by remember(currentItem?.stableId, mediaPath, selectedAudioTrack?.id) {
     mutableStateOf(false)
   }
@@ -1299,9 +1290,9 @@ fun AudioPlayerControls(
     }
   }
 
-  val repeatMode by viewModel.repeatMode.collectAsState()
-  val shuffleEnabled by viewModel.shuffleEnabled.collectAsState()
-  val playlistModeEnabled = viewModel.hasPlaylistSupport()
+  val repeatMode = queueState.repeatMode
+  val shuffleEnabled = queueState.shuffleEnabled
+  val playlistModeEnabled = queueState.isExplicitQueue
   val showVisualizer by viewModel.showVisualizerInAudioPlayer.collectAsState()
   var addToPlaylistDialogOpen by rememberSaveable { mutableStateOf(false) }
   val sheetShown by viewModel.sheetShown.collectAsState()

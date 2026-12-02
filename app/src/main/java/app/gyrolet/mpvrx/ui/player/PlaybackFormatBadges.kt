@@ -198,6 +198,34 @@ private fun readPlaybackFormatBadges(
   return PlaybackBadgeSnapshot(badges, videoTrackId.takeIf { rangeBadges.any { it.label == HDR10_PLUS_LABEL } })
 }
 
+internal fun PlaybackSession.PropertyReader.notificationFormatLabel(localize: (AudioQuality) -> String): String? {
+  val video = node("current-tracks/video")?.asMap().orEmpty()
+  if ((video["id"]?.asInt() ?: 0L) > 0L && !video.flag("albumart") && !video.flag("image")) {
+    videoCodecBadge(video.text("codec"))?.let { return it.label }
+  }
+
+  val audio = node("current-tracks/audio")?.asMap().orEmpty()
+  val codec = audio.text("codec") ?: return null
+  val fileBitDepth = string("metadata/by-key/BITS_PER_SAMPLE") ?: string("metadata/by-key/bits_per_sample")
+  val bitsPerSample =
+    fileBitDepth?.takeIf {
+      !audio.flag("external") && node("track-list")?.asArray()?.count { track -> track["type"]?.asString() == "audio" } == 1
+    }
+  val format =
+    resolveAudioFormatInfo(
+      codec = codec,
+      profile = audio.text("codec-profile") ?: string("current-tracks/audio/codec-profile"),
+      sampleRate = audio["demux-samplerate"]?.asInt()?.toInt()?.takeIf { it > 0 } ?: int("audio-params/samplerate"),
+      bitsPerSample = bitsPerSample,
+      bitrate = null,
+      trackMetadata = audio["metadata"]?.asMap()?.mapValues { (_, value) -> value.asString() },
+    ) ?: return null
+  return when (format.quality) {
+    AudioQuality.HiRes, AudioQuality.Lossless, AudioQuality.Lossy -> "${format.codecLabel} \u00B7 ${localize(format.quality)}"
+    AudioQuality.Dsd, AudioQuality.Unknown -> format.codecLabel
+  }
+}
+
 internal fun PlaybackSession.PropertyReader.selectedVideoRangeBadges(
   track: Map<String, MPVNode>,
   decoded: Map<String, MPVNode>,

@@ -28,6 +28,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -44,6 +45,7 @@ import androidx.core.content.ContextCompat
 import androidx.media.MediaBrowserServiceCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.session.MediaButtonReceiver
+import androidx.media.utils.MediaConstants.SESSION_EXTRAS_KEY_SLOT_RESERVATION_SKIP_TO_PREV
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.data.lyrics.LyricsTranslationService
 import app.gyrolet.mpvrx.database.entities.PlaybackStateEntity
@@ -70,16 +72,22 @@ import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -92,8 +100,8 @@ import kotlin.math.abs
 /**
  * Background playback service for mpv, modelled on mpv-android's BackgroundPlaybackService. While
  * playback continues off the player screen it is a mediaPlayback foreground service whose plain
- * MediaStyle notification (previous, play/pause, next) points to this service's MediaSession. That
- * session is the app's only one: the player binds this service while it is on screen, so system
+ * MediaStyle notification points to this service's MediaSession. The player binds this same
+ * session while it is on screen, so system
  * and Bluetooth controls keep working there without a notification, exactly as in mpv-android.
  */
 class MediaPlaybackService :
@@ -119,6 +127,9 @@ class MediaPlaybackService :
     private const val MAX_MEDIA_SESSION_QUEUE_ITEMS = 200
     private const val VIDEO_CONTENT_INTENT_REQUEST_CODE = 1100
     private const val AUDIO_CONTENT_INTENT_REQUEST_CODE = 1101
+    private const val CLOSE_ACTION_REQUEST_CODE = 1004
+    private const val PLAYBACK_MODE_ACTION_REQUEST_CODE = 1005
+    private const val ACTION_NOTIFICATION_PLAYBACK_MODE = "app.gyrolet.mpvrx.action.NOTIFICATION_PLAYBACK_MODE"
     const val ACTION_OPEN_PLAYER = "app.gyrolet.mpvrx.action.OPEN_PLAYER_FROM_NOTIFICATION"
     const val ACTION_NOTIFICATION_PREVIOUS = "app.gyrolet.mpvrx.action.NOTIFICATION_PREVIOUS"
     const val ACTION_NOTIFICATION_PLAY_PAUSE = "app.gyrolet.mpvrx.action.NOTIFICATION_PLAY_PAUSE"
@@ -338,6 +349,7 @@ class MediaPlaybackService :
   private var mediaAlbum = ""
   private var mediaUri: String? = null
   private var activeArtworkUri: String? = null
+  private var notificationFormat: NotificationFormat? = null
   private var paused = false
   private var playbackSpeed = 1.0f
   private var activeQueueItemId: Long = MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()
@@ -368,6 +380,24 @@ class MediaPlaybackService :
 
   // Transport actions never change; creating a PendingIntent is a binder call per notification.
   private val transportIntents = java.util.concurrent.ConcurrentHashMap<String, PendingIntent>()
+  private val closePlaybackAction by lazy {
+    PlaybackStateCompat.CustomAction
+      .Builder(ACTION_NOTIFICATION_STOP, getString(R.string.notification_close), Icons.Platform.Close)
+      .build()
+  }
+  private val queueModeActions by lazy {
+    QueuePlaybackMode.entries.associateWith { mode ->
+      val (icon, label) =
+        when (mode) {
+          QueuePlaybackMode.OFF -> Icons.Platform.Repeat to R.string.notification_repeat_off
+          QueuePlaybackMode.REPEAT_ALL -> Icons.Platform.RepeatOn to R.string.notification_repeat_all
+          QueuePlaybackMode.REPEAT_ONE -> Icons.Platform.RepeatOne to R.string.notification_repeat_one
+          QueuePlaybackMode.SHUFFLE -> Icons.Platform.ShuffleOn to R.string.btn_label_shuffle
+        }
+      PlaybackStateCompat.CustomAction.Builder(ACTION_NOTIFICATION_PLAYBACK_MODE, getString(label), icon).build()
+    }
+  }
+  private var previousSlotReserved: Boolean? = null
 
   // Timeline state published through the MediaSession.
   @Volatile
@@ -700,7 +730,19 @@ class MediaPlaybackService :
     }
 
     serviceScope.launch {
-      PlaybackSession.queue.collect(::syncQueueState)
+      var previous: PlaybackQueueState? = null
+      PlaybackSession.queue.collect { queue ->
+        syncQueueState(queue, previous)
+        previous = queue
+      }
+    }
+
+    serviceScope.launch {
+      observeNotificationFormat().collect { format ->
+        notificationFormat = format
+        updateMediaSessionMetadata()
+        updateNotification()
+      }
     }
 
     serviceScope.launch {
@@ -728,8 +770,9 @@ class MediaPlaybackService :
 
     serviceScope.launch {
       thumbnailRepository.cacheRevision.drop(1).collect {
-        replaceOwnedThumbnail(null)
+        val artworkCleared = replaceOwnedThumbnail(null)
         updateMediaSessionMetadata()
+        if (artworkCleared) updateNotification()
         MediaPlayerWidget.clearArtworkCache()
         MediaPlayerWidget.requestUpdate(this@MediaPlaybackService)
         PlaybackSession.queue.value.currentItem
@@ -791,6 +834,17 @@ class MediaPlaybackService :
     setupMediaSession()
     // A new player can start this instance right after a closing player released it.
     if (mpvAccessReleased && PlaybackSession.state.value.currentItem != null) rearmAfterMpvRelease()
+    // Neither control should promote the service or reclaim audio focus.
+    when (intent?.action) {
+      ACTION_NOTIFICATION_STOP -> {
+        closeFromMediaControls()
+        return START_NOT_STICKY
+      }
+      ACTION_NOTIFICATION_PLAYBACK_MODE -> {
+        if (foregroundReady) cycleNotificationPlaybackMode() else stopSelf(startId)
+        return START_NOT_STICKY
+      }
+    }
     startPlaybackObservers()
     intent?.let(::applyStartExtras)
     refreshPlaybackSnapshot()
@@ -838,7 +892,6 @@ class MediaPlaybackService :
         }
       }
       ACTION_NOTIFICATION_FAVORITE -> toggleCurrentItemFavorite()
-      ACTION_NOTIFICATION_STOP -> stopPlaybackAndService(force = true)
       else -> MediaButtonReceiver.handleIntent(mediaSession, intent)
     }
   }
@@ -1191,8 +1244,10 @@ class MediaPlaybackService :
         return@launch
       }
       val changed = replaceOwnedThumbnail(loaded)
-      // The artwork lives in the session; mpv-android's media notification carries none of its own.
-      if (changed) updateMediaSessionMetadata()
+      if (changed) {
+        updateMediaSessionMetadata()
+        updateNotification()
+      }
     }
   }
 
@@ -1210,14 +1265,19 @@ class MediaPlaybackService :
       }
     }
 
-  private fun syncQueueState(queueState: PlaybackQueueState) {
+  private fun syncQueueState(
+    queueState: PlaybackQueueState,
+    previous: PlaybackQueueState?,
+  ) {
     if (!::mediaSession.isInitialized) return
-    publishMediaSessionQueue(queueState)
-    // Repeat mode remains a player/queue feature, but is intentionally not published through
-    // MediaSession so the Media notification cannot expose Repeat / Repeat One / Repeat All.
-    mediaSession.setShuffleMode(
-      if (queueState.shuffleEnabled) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE,
-    )
+    if (previous == null || queueState.items != previous.items || queueState.currentIndex != previous.currentIndex) {
+      publishMediaSessionQueue(queueState)
+    }
+    if (queueState.shuffleEnabled != previous?.shuffleEnabled) {
+      mediaSession.setShuffleMode(
+        if (queueState.shuffleEnabled) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE,
+      )
+    }
 
     val currentItem = queueState.currentItem
     val currentTitle =
@@ -1225,6 +1285,7 @@ class MediaPlaybackService :
         getString(R.string.player_unknown_video)
       }
     if (currentItem != null &&
+      currentItem != previous?.currentItem &&
       (
         currentItem.stableId != mediaIdentifier ||
           currentItem.originalUri != mediaUri ||
@@ -1236,6 +1297,7 @@ class MediaPlaybackService :
       applySessionItem(currentItem)
     } else {
       refreshTransportControls()
+      updateNotification()
     }
   }
 
@@ -1304,6 +1366,29 @@ class MediaPlaybackService :
     refreshTransportControls()
   }
 
+  private fun closeFromMediaControls() {
+    val session = PlaybackSession.state.value
+    if (!mpvAccessReleased &&
+      session.currentItem != null &&
+      session.phase != PlaybackPhase.IDLE &&
+      session.phase != PlaybackPhase.STOPPING &&
+      session.phase != PlaybackPhase.UNINITIALIZED
+    ) {
+      stopPlaybackAndService(force = true)
+    } else {
+      leaveForeground("no playback to close")
+    }
+  }
+
+  private fun cycleNotificationPlaybackMode() {
+    if (!canHandleTransportAction() || !hasSessionMedia() || !showsQueueMode(PlaybackSession.queue.value.currentItem)) {
+      return
+    }
+    val next = PlaybackSession.cycleQueuePlaybackMode() ?: return
+    playerPreferences.repeatMode.set(next.repeatMode)
+    playerPreferences.shuffleEnabled.set(next.shuffleEnabled)
+  }
+
   private fun stopPlaybackAndService(
     force: Boolean = false,
     closeVisiblePlayer: Boolean = true,
@@ -1325,9 +1410,11 @@ class MediaPlaybackService :
     backgroundRequested = false
     mediaSession.isActive = false
     leaveForeground("playback was closed")
-    // A stop while the full player is on screen closes that player too, instead of leaving it on
-    // an emptied session.
-    if (closeVisiblePlayer && activityForeground) playerActivity?.get()?.onPlaybackClosedFromMediaControls()
+    if (closeVisiblePlayer) {
+      playerActivity?.get()?.let { activity ->
+        if (activityForeground || activity.isInPictureInPictureMode) activity.onPlaybackClosedFromMediaControls()
+      }
+    }
   }
 
   private fun stopDetachedPlaybackIfNeeded(expectedGeneration: Long? = null) {
@@ -1425,6 +1512,16 @@ class MediaPlaybackService :
               }
             }
 
+            override fun onCustomAction(
+              action: String?,
+              extras: Bundle?,
+            ) {
+              when (action) {
+                ACTION_NOTIFICATION_PLAYBACK_MODE -> cycleNotificationPlaybackMode()
+                ACTION_NOTIFICATION_STOP -> closeFromMediaControls()
+              }
+            }
+
             override fun onSkipToNext() {
               if (!canHandleTransportAction()) return
               Log.d(TAG, "onSkipToNext called")
@@ -1487,7 +1584,7 @@ class MediaPlaybackService :
           .Builder()
           .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, mediaIdentifier)
           .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-          .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
+          .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, notificationTitle(title))
           .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, mediaArtist)
           .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, mediaAlbum)
           // -1 is the documented "unknown" length; 0 makes some shades draw an empty timeline.
@@ -1542,14 +1639,31 @@ class MediaPlaybackService :
       val stateSpeed = if (state == PlaybackStateCompat.STATE_PLAYING) playbackSpeed else 0f
       val positionMs = sanitizedPositionMs()
       val updatedAt = SystemClock.elapsedRealtime()
-      mediaSession.setPlaybackState(
+      val playbackState =
         PlaybackStateCompat
           .Builder()
           .setActions(actions)
           .setActiveQueueItemId(activeQueueItemId)
           .setState(state, positionMs, stateSpeed, updatedAt)
-          .build(),
-      )
+      val showCustomActions =
+        !mpvAccessReleased &&
+          session.currentItem != null &&
+          state != PlaybackStateCompat.STATE_NONE &&
+          state != PlaybackStateCompat.STATE_STOPPED
+      val modeAction = if (showCustomActions) queueModeAction(queueState) else null
+      val reservePrevious = modeAction == null
+      if (previousSlotReserved != reservePrevious) {
+        // Use the Previous slot when there is no skip action, but never put Close there.
+        mediaSession.setExtras(
+          Bundle().apply { putBoolean(SESSION_EXTRAS_KEY_SLOT_RESERVATION_SKIP_TO_PREV, reservePrevious) },
+        )
+        previousSlotReserved = reservePrevious
+      }
+      if (showCustomActions) {
+        modeAction?.let(playbackState::addCustomAction)
+        playbackState.addCustomAction(closePlaybackAction)
+      }
+      mediaSession.setPlaybackState(playbackState.build())
       // mpv-android's PlaybackStateCache: the session is active whenever there is something to play.
       mediaSession.isActive = state != PlaybackStateCompat.STATE_NONE && !mpvAccessReleased
       sessionPositionSeconds = positionMs / 1000.0
@@ -1600,6 +1714,59 @@ class MediaPlaybackService :
   }
 
   // ==================== Notification Builders ====================
+
+  private data class NotificationFormat(
+    val generation: Long,
+    val mediaId: String,
+    val label: String,
+  )
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun observeNotificationFormat(): Flow<NotificationFormat?> =
+    PlaybackSession.state
+      .map { session ->
+        session.currentItem
+          ?.takeIf { session.phase == PlaybackPhase.READY || session.phase == PlaybackPhase.BACKGROUND }
+          ?.let { session.generation to it.stableId }
+      }.distinctUntilChanged()
+      .flatMapLatest { media ->
+        if (media == null) {
+          flowOf(null)
+        } else {
+          val (generation, mediaId) = media
+          combine(
+            PlaybackSession.propNode["current-tracks/video"],
+            PlaybackSession.propNode["current-tracks/audio"],
+            PlaybackSession.propInt["audio-params/samplerate"],
+            PlaybackSession.propString["current-tracks/audio/codec-profile"],
+          ) { _, _, _, _ ->
+            PlaybackSession
+              .readLoadedMedia(generation) { reader -> reader.notificationFormatLabel { getString(it.labelRes) } }
+              ?.let { NotificationFormat(generation, mediaId, it) }
+          }
+        }
+      }.distinctUntilChanged()
+      .flowOn(Dispatchers.IO)
+
+  private fun notificationTitle(title: String): String {
+    if (showsQueueMode(PlaybackSession.queue.value.currentItem)) return title
+    val format = notificationFormat ?: return title
+    val session = PlaybackSession.state.value
+    return if (format.mediaId == mediaIdentifier &&
+      format.generation == session.generation &&
+      (session.phase == PlaybackPhase.READY || session.phase == PlaybackPhase.BACKGROUND)
+    ) {
+      "[${format.label}] $title"
+    } else {
+      title
+    }
+  }
+
+  private fun showsQueueMode(item: PlaybackItem?): Boolean =
+    item != null && item.audiobook == null && resolveNotificationIsAudio(item, notificationIsAudio)
+
+  private fun queueModeAction(queue: PlaybackQueueState): PlaybackStateCompat.CustomAction? =
+    if (showsQueueMode(queue.currentItem)) queueModeActions.getValue(queue.playbackMode) else null
 
   private fun buildContentIntent(): PendingIntent {
     val currentItem = PlaybackSession.queue.value.currentItem
@@ -1686,8 +1853,7 @@ class MediaPlaybackService :
 
   /**
    * mpv-android's buildNotification(): a public, low-priority, ongoing MediaStyle card tied to the
-   * session token, with play/pause, plus previous and next once there is more than one item. The
-   * media style shows the session's artwork itself, so the card carries no bitmap of its own.
+   * session token. Android 13 and newer use the session's display title and actions instead.
    */
   private fun buildNotification(): Notification {
     val builder =
@@ -1695,9 +1861,10 @@ class MediaPlaybackService :
         .Builder(this, NOTIFICATION_CHANNEL_ID)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setPriority(NotificationCompat.PRIORITY_LOW)
-        .setContentTitle(mediaTitle.ifBlank { getString(R.string.player_unknown_video) })
+        .setContentTitle(notificationTitle(mediaTitle.ifBlank { getString(R.string.player_unknown_video) }))
         .setContentText(formatArtistAlbum())
         .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        .setLargeIcon(thumbnail?.takeUnless { it.isRecycled })
         .setContentIntent(buildContentIntent())
         .setOngoing(true)
 
@@ -1708,13 +1875,31 @@ class MediaPlaybackService :
         notificationAction(Icons.Platform.Pause, "Pause", ACTION_NOTIFICATION_PLAY_PAUSE, 1002)
       }
     val style = MediaStyle().setMediaSession(mediaSession.sessionToken)
-    if (PlaybackSession.queue.value.items.size > 1) {
+    val queue = PlaybackSession.queue.value
+    val modeAction = queueModeAction(queue)
+    modeAction?.let {
+      builder.addAction(notificationAction(it.icon, it.name.toString(), it.action, PLAYBACK_MODE_ACTION_REQUEST_CODE))
+    }
+    val hasSkipActions = queue.items.size > 1
+    if (hasSkipActions) {
       builder.addAction(notificationAction(Icons.Platform.Previous, "Previous", ACTION_NOTIFICATION_PREVIOUS, 1001))
       builder.addAction(playPauseAction)
       builder.addAction(notificationAction(Icons.Platform.Next, "Next", ACTION_NOTIFICATION_NEXT, 1003))
-      style.setShowActionsInCompactView(0, 1, 2)
     } else {
       builder.addAction(playPauseAction)
+    }
+    builder.addAction(
+      notificationAction(
+        Icons.Platform.Close,
+        getString(R.string.notification_close),
+        ACTION_NOTIFICATION_STOP,
+        CLOSE_ACTION_REQUEST_CODE,
+      ),
+    )
+    when {
+      modeAction != null && hasSkipActions -> style.setShowActionsInCompactView(0, 2, 4)
+      modeAction != null || hasSkipActions -> style.setShowActionsInCompactView(0, 1, 2)
+      else -> style.setShowActionsInCompactView(0, 1)
     }
     return builder.setStyle(style).build()
   }

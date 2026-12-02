@@ -761,6 +761,9 @@
   <string name="notification_add_to_favorites">Add to Favorites</string>
   <string name="notification_saved_to_favorites">Saved to Favorites</string>
   <string name="notification_close">Close</string>
+  <string name="notification_repeat_off">Repeat off</string>
+  <string name="notification_repeat_all">Repeat all</string>
+  <string name="notification_repeat_one">Repeat one</string>
   <string name="notification_playback_progress">%1$s elapsed - %2$s remaining</string>
   <!-- Media Info Activity -->
   <string name="pref_player_use_precise_seeking">Use precise seeking</string>

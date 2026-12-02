@@ -1612,6 +1612,13 @@ object PlaybackSession : MPVLib.EventObserver {
     }
   }
 
+  internal fun cycleQueuePlaybackMode(): PlaybackQueueState? =
+    nativeLock.withLock {
+      val next = PlaybackQueueReducer.cyclePlaybackMode(_queue.value) ?: return@withLock null
+      _queue.value = next
+      next
+    }
+
   // These are UI/MediaSession read-only queries. StateFlow publishes an immutable, coherent
   // snapshot of the queue; the reducer only examines that snapshot. Taking nativeLock here
   // can ANR the main thread during a slow network/disc open (see #928).

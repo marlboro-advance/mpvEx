@@ -14,12 +14,15 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -27,16 +30,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.ui.player.AudioFormatInfo
-import app.gyrolet.mpvrx.ui.player.AudioQuality
-import app.gyrolet.mpvrx.ui.theme.AppMotion
 import org.koin.compose.koinInject
 
 private val audioLogoGold = Color(0xFFFFD166)
-private val audioLogoSilver = Color(0xFFE9EEF4)
+private val audioLogoSilver = Color(0xFFDCEBFF)
 
 @Composable
 internal fun AudioFormatArtworkBadge(
@@ -47,10 +47,8 @@ internal fun AudioFormatArtworkBadge(
   val colorize by koinInject<AppearancePreferences>().colorizeMediaFormatBadges.collectAsState()
   val logoPainter = rememberAssetLogoPainter("audio_format_logos/${logo.asset}") ?: return
   val aspectRatio = logoPainter.intrinsicSize.width / logoPainter.intrinsicSize.height
-  val width = MediaBadgeLogoHeight * aspectRatio
-  val height = MediaBadgeLogoHeight
   val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-  val animateSheen = colorize && !AppMotion.shouldReduceMotion() && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+  val animateSheen = colorize && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
   val sheenProgress: State<Float>? =
     if (animateSheen) {
       val transition = rememberInfiniteTransition(label = "audioFormatSheen")
@@ -59,7 +57,7 @@ internal fun AudioFormatArtworkBadge(
         targetValue = 1f,
         animationSpec =
           infiniteRepeatable(
-            animation = tween(durationMillis = 2_000, delayMillis = 1_200, easing = LinearEasing),
+            animation = tween(durationMillis = 2_000, delayMillis = 900, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
           ),
         label = "audioFormatSilverSweep",
@@ -69,45 +67,9 @@ internal fun AudioFormatArtworkBadge(
     }
   val ink = if (colorize) audioLogoGold else MaterialTheme.colorScheme.onSurface
   val inkFilter = remember(ink) { ColorFilter.tint(ink) }
-  val qualityLabel =
-    stringResource(
-      when (format.quality) {
-        AudioQuality.HiRes -> R.string.audio_quality_hi_res
-        AudioQuality.Lossless -> R.string.audio_quality_lossless
-        AudioQuality.Lossy -> R.string.audio_quality_lossy
-        AudioQuality.Dsd -> R.string.audio_quality_dsd
-        AudioQuality.Unknown -> R.string.audio_quality_audio
-      },
-    )
-  val sheenModifier =
-    if (sheenProgress != null) {
-      Modifier
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-          drawContent()
-          val bandWidth = maxOf(4.dp.toPx(), this.size.width * 0.22f)
-          val bandStart = sheenProgress.value * (this.size.width + bandWidth) - bandWidth
-          // SrcAtop keeps the silver sweep inside the SVG's painted pixels.
-          drawRect(
-            brush =
-              Brush.horizontalGradient(
-                0f to Color.Transparent,
-                0.35f to audioLogoSilver.copy(alpha = 0.2f),
-                0.5f to audioLogoSilver.copy(alpha = 0.9f),
-                0.65f to audioLogoSilver.copy(alpha = 0.2f),
-                1f to Color.Transparent,
-                startX = bandStart,
-                endX = bandStart + bandWidth,
-              ),
-            blendMode = BlendMode.SrcAtop,
-          )
-        }
-    } else {
-      Modifier
-    }
   Image(
     painter = logoPainter,
-    contentDescription = format.details(qualityLabel),
+    contentDescription = format.details(stringResource(format.quality.labelRes)),
     contentScale = ContentScale.Fit,
     colorFilter =
       when {
@@ -115,6 +77,39 @@ internal fun AudioFormatArtworkBadge(
         !colorize -> GrayscaleLogoFilter
         else -> null
       },
-    modifier = modifier.size(width, height).then(sheenModifier),
+    modifier =
+      modifier
+        .size(MediaBadgeLogoHeight * aspectRatio, MediaBadgeLogoHeight)
+        .then(if (sheenProgress != null) Modifier.silverLogoSweep(sheenProgress) else Modifier),
   )
 }
+
+private fun Modifier.silverLogoSweep(progress: State<Float>): Modifier =
+  graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithCache {
+      val width = maxOf(10.dp.toPx(), size.width * 0.46f)
+      val tilt = 0.4f
+      // Include the diagonal's overhang so both edges of the moving band are transparent.
+      val bandSize = Size(width * (1f + tilt * tilt) + size.height * tilt, size.height)
+      val sheen =
+        Brush.linearGradient(
+          0f to Color.Transparent,
+          0.25f to audioLogoSilver.copy(alpha = 0.25f),
+          0.43f to audioLogoSilver.copy(alpha = 0.48f),
+          0.5f to Color.White.copy(alpha = 0.64f),
+          0.58f to audioLogoSilver.copy(alpha = 0.48f),
+          0.78f to audioLogoSilver.copy(alpha = 0.25f),
+          1f to Color.Transparent,
+          start = Offset.Zero,
+          end = Offset(width, -width * tilt),
+        )
+      onDrawWithContent {
+        drawContent()
+        val fraction = progress.value
+        if (fraction > 0f && fraction < 1f) {
+          translate(left = fraction * (size.width + bandSize.width) - bandSize.width) {
+            drawRect(sheen, size = bandSize, blendMode = BlendMode.SrcAtop)
+          }
+        }
+      }
+    }
