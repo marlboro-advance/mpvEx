@@ -37,6 +37,7 @@ import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -118,6 +119,7 @@ import app.gyrolet.mpvrx.ui.player.ytdlp.YouTubeAuthenticationRecovery
 import app.gyrolet.mpvrx.ui.player.ytdlp.YtdlpManager
 import app.gyrolet.mpvrx.ui.remote.RemotePairingPrompt
 import app.gyrolet.mpvrx.ui.theme.AppMotion
+import app.gyrolet.mpvrx.ui.theme.DarkMode
 import app.gyrolet.mpvrx.ui.theme.MpvrxTheme
 import app.gyrolet.mpvrx.ui.torrent.torrentSelectionActivityClass
 import app.gyrolet.mpvrx.ui.tv.startForResultOrToast
@@ -676,10 +678,19 @@ class PlayerActivity :
     if (intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER) {
       applyLiveSessionOrientation(isAudioHint = intent.getBooleanExtra("is_audio", false))
     }
-    enableEdgeToEdge()
+    val initialAudio =
+      isKnownAudioLaunch(intent) ||
+        (intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER && intent.getBooleanExtra("is_audio", false))
+    val initialLightBars = initialAudio && !isAppDarkMode()
+    applyEdgeToEdge(isDarkBars = !initialLightBars, isAudio = initialAudio)
     super.onCreate(savedInstanceState)
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !isKnownAudioLaunch(intent)) {
-      applyLegacySystemBars(showStatus = false, showNavigation = false, isAudio = false)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      applyLegacySystemBars(
+        showStatus = initialAudio,
+        showNavigation = initialAudio,
+        isAudio = initialAudio,
+        lightBars = initialLightBars,
+      )
     }
     // Kick the multi-MB asset copy and the user mpv.conf SAF walk off the main thread first, so
     // they run concurrently with everything below instead of being joined inside setupMPV().
@@ -2832,15 +2843,21 @@ class PlayerActivity :
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         combine(
-          viewModel.controlsShown,
-          viewModel.isAudioOnly,
-          playerPreferences.showSystemStatusBar.changes(),
-          playerPreferences.showSystemNavigationBar.changes(),
-        ) { controlsShown, isAudio, showStatus, showNavigation ->
-          listOf(controlsShown, isAudio, showStatus, showNavigation)
-        }.distinctUntilChanged().collect {
-          applySystemBarsForPlayback()
-        }
+          combine(
+            viewModel.controlsShown,
+            viewModel.isAudioOnly,
+            viewModel.playerPresentation,
+          ) { controlsShown, isAudio, presentation -> Triple(controlsShown, isAudio, presentation) },
+          combine(
+            playerPreferences.showSystemStatusBar.changes(),
+            playerPreferences.showSystemNavigationBar.changes(),
+            appearancePreferences.darkMode.changes(),
+          ) { showStatus, showNavigation, darkMode -> Triple(showStatus, showNavigation, darkMode) },
+        ) { playback, prefs -> playback to prefs }
+          .distinctUntilChanged()
+          .collect {
+            applySystemBarsForPlayback()
+          }
       }
     }
     binding.root.post { ViewCompat.requestApplyInsets(binding.root) }
@@ -2849,14 +2866,22 @@ class PlayerActivity :
   private fun handleSystemBarsVisibility(insets: WindowInsetsCompat) {
     val isAudio = isAudioLayoutShown()
     if (isAudio) {
+      val lightBars = !isAppDarkMode()
       cancelSystemBarsAutoHide()
       try {
-        windowInsetsController.apply {
-          systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-          show(WindowInsetsCompat.Type.statusBars())
-          show(WindowInsetsCompat.Type.navigationBars())
-          isAppearanceLightStatusBars = false
-          isAppearanceLightNavigationBars = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          window.isNavigationBarContrastEnforced = true
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+          applyLegacySystemBars(showStatus = true, showNavigation = true, isAudio = true, lightBars = lightBars)
+        } else {
+          windowInsetsController.apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            show(WindowInsetsCompat.Type.statusBars())
+            show(WindowInsetsCompat.Type.navigationBars())
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+          }
         }
       } catch (_: Exception) {
       }
@@ -2904,18 +2929,48 @@ class PlayerActivity :
     systemBarsAutoHideJob = null
   }
 
+  private fun isAppDarkMode(): Boolean =
+    when (appearancePreferences.darkMode.get()) {
+      DarkMode.Dark -> true
+      DarkMode.Light -> false
+      DarkMode.System ->
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+  private fun applyEdgeToEdge(
+    isDarkBars: Boolean,
+    isAudio: Boolean,
+  ) {
+    val barStyle =
+      SystemBarStyle.auto(
+        lightScrim = android.graphics.Color.TRANSPARENT,
+        darkScrim = android.graphics.Color.TRANSPARENT,
+      ) { isDarkBars }
+    enableEdgeToEdge(
+      statusBarStyle = barStyle,
+      navigationBarStyle = barStyle,
+    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = isAudio
+    }
+  }
+
   private fun applySystemBarsForPlayback() {
     cancelSystemBarsAutoHide()
     if (isInPictureInPictureMode) return
 
     val isAudio = isAudioLayoutShown()
+    val lightBars = isAudio && !isAppDarkMode()
     val controlsVisible = viewModel.controlsShown.value
     val showStatus = isAudio || (controlsVisible && playerPreferences.showSystemStatusBar.get())
     val showNavigation = isAudio || (controlsVisible && playerPreferences.showSystemNavigationBar.get())
 
     try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isNavigationBarContrastEnforced = isAudio
+      }
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-        applyLegacySystemBars(showStatus, showNavigation, isAudio)
+        applyLegacySystemBars(showStatus, showNavigation, isAudio, lightBars)
       } else {
         windowInsetsController.apply {
           systemBarsBehavior =
@@ -2937,8 +2992,8 @@ class PlayerActivity :
             hide(WindowInsetsCompat.Type.navigationBars())
           }
 
-          isAppearanceLightStatusBars = false
-          isAppearanceLightNavigationBars = false
+          isAppearanceLightStatusBars = lightBars
+          isAppearanceLightNavigationBars = lightBars
         }
       }
     } catch (e: Exception) {
@@ -2952,6 +3007,7 @@ class PlayerActivity :
     showStatus: Boolean,
     showNavigation: Boolean,
     isAudio: Boolean,
+    lightBars: Boolean = false,
   ) {
     val layoutFlags =
       View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
@@ -2964,6 +3020,10 @@ class PlayerActivity :
     if (!showStatus) requestedFlags = requestedFlags or View.SYSTEM_UI_FLAG_FULLSCREEN
     if (!showNavigation) requestedFlags = requestedFlags or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
     if (!isAudio) requestedFlags = requestedFlags or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+    if (lightBars) {
+      requestedFlags =
+        requestedFlags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
     window.decorView.apply {
       systemUiVisibility = (systemUiVisibility and managedFlags.inv()) or requestedFlags
     }
@@ -4919,6 +4979,7 @@ class PlayerActivity :
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     if (!mpvInitialized) return
+    applySystemBarsForPlayback()
     updateOrientationForWindow()
     viewModel.onOrientationChanged()
     if (isReady) {

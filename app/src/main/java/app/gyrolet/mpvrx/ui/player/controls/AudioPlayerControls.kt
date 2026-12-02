@@ -1461,6 +1461,7 @@ fun AudioPlayerControls(
   val invertDuration by playerPreferences.invertDuration.collectAsState()
   val showChapterIndicators by playerPreferences.showChapterIndicators.collectAsState()
   val chapters by viewModel.playbackChapters.collectAsState()
+  val pendingChapterSeekState = viewModel.pendingChapterSeek.collectAsStateWithLifecycle()
   val bookChapterIndex by remember(currentItem?.audiobook, chapters, audiobook?.tracks) {
     derivedStateOf {
       val seconds =
@@ -1468,7 +1469,7 @@ fun AudioPlayerControls(
           audiobook?.positionInBook(info.trackId, (filePosition.value * 1000).toLong())?.div(1000f)
         }
           ?: filePosition.value
-      chapters.indexOfLast { it.start <= seconds }
+      viewModel.resolveChapterIndex(chapters, seconds, pendingChapterSeekState.value)
     }
   }
   val seekbarChapters =
@@ -1605,15 +1606,12 @@ fun AudioPlayerControls(
           currentAudioPresentation?.folderMotionArtworkUri != null ||
           motionQuery != null
       )
-  // PlayerActivity uses light status-bar icons; the in-app player follows the app's bar style.
+  val darkMode by appearancePreferences.darkMode.collectAsState()
+  val systemDark = isSystemInDarkTheme()
   val useLightImmersiveHeaderContent =
-    if (showImmersiveArtwork && inAppSheet != null) {
-      val darkMode by appearancePreferences.darkMode.collectAsState()
-      val systemDark = isSystemInDarkTheme()
-      darkMode == DarkMode.Dark || (darkMode == DarkMode.System && systemDark)
-    } else {
-      true
-    }
+    !showImmersiveArtwork ||
+      darkMode == DarkMode.Dark ||
+      (darkMode == DarkMode.System && systemDark)
   val immersiveHeaderContentColor = if (useLightImmersiveHeaderContent) Color.White else Color.Black
   val immersiveSurface by animateColorAsState(
     targetValue =

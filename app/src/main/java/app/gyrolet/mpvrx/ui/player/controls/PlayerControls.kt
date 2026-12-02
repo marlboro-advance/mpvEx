@@ -265,6 +265,7 @@ internal fun AudioPlayerScreen(
   val audioBook by app.gyrolet.mpvrx.ui.player.AudiobookPlayback.book
     .collectAsState()
   val audioPositionState = viewModel.precisePosition.collectAsStateWithLifecycle()
+  val audioPendingChapterSeekState = viewModel.pendingChapterSeek.collectAsStateWithLifecycle()
   // Only the chapter index is needed here. Reading the position clock directly re-ran this whole
   // screen every polling tick; a derived index recomposes only when the chapter changes.
   val audioChapterIndex by remember(chapters, currentPlaybackItem, audioBook) {
@@ -278,9 +279,7 @@ internal fun AudioPlayerScreen(
             }?.positionInBook(info.trackId, (audioPosition * 1000).toLong())
             ?.div(1000f)
         } ?: audioPosition
-      chapters.indexOfLast {
-        it.start <= audioTimelinePosition
-      }
+      viewModel.resolveChapterIndex(chapters, audioTimelinePosition, audioPendingChapterSeekState.value)
     }
   }
   val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsStateWithLifecycle()
@@ -558,12 +557,12 @@ fun PlayerControls(
   val playerTimeToDisappear by playerPreferences.playerTimeToDisappear.collectAsState()
   val chapters by viewModel.playbackChapters.collectAsStateWithLifecycle(persistentListOf())
   val chapterPositionState = viewModel.precisePosition.collectAsStateWithLifecycle()
+  val pendingChapterSeekState = viewModel.pendingChapterSeek.collectAsStateWithLifecycle()
   val currentChapter by remember(chapters) {
     androidx.compose.runtime.derivedStateOf {
-      chapters.indexOfLast { it.start <= chapterPositionState.value }.takeIf {
-        it >=
-          0
-      }
+      viewModel
+        .resolveChapterIndex(chapters, chapterPositionState.value, pendingChapterSeekState.value)
+        .takeIf { it >= 0 }
     }
   }
   val skipSegments by viewModel.skipSegments.collectAsState(persistentListOf())

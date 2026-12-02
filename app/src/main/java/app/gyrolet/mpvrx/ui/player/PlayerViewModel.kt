@@ -2550,7 +2550,11 @@ class PlayerViewModel(
     ) {
       AudiobookPlayback.seekInBook((chapter.start * 1000).toLong())
     } else {
+      val target = clampSeekTarget(chapter.start.toDouble()).toFloat()
+      _pendingChapterSeek.value = PendingChapterSeek(PlaybackSession.state.value.generation, chapter.start)
+      _precisePosition.value = target
       PlaybackSession.command("seek", chapter.start.toString(), "absolute+exact")
+      syncplayManager.updatePlayerState(chapter.start.toDouble(), paused ?: false, doSeek = true)
     }
   }
 
@@ -3415,6 +3419,7 @@ class PlayerViewModel(
     _pos.value = null
     _duration.value = null
     volumeBoostCapState.value = null
+    _pendingChapterSeek.value = null
     _precisePosition.value = 0f
     _preciseDuration.value = 0f
   }
@@ -3650,6 +3655,7 @@ class PlayerViewModel(
     // reset 00:00 duration while mpv is still opening it.
     _pos.value = null
     _duration.value = null
+    _pendingChapterSeek.value = null
     _precisePosition.value = 0f
     _preciseDuration.value = 0f
     chapterDerivedSegments = emptyList()
@@ -4133,6 +4139,32 @@ class PlayerViewModel(
   // Bumped by seeks from other paths. A scrub seek from an older epoch must never reach mpv after them.
   private val scrubEpoch = AtomicLong()
 
+  data class PendingChapterSeek(
+    val generation: Long,
+    val targetSeconds: Float,
+  )
+
+  private val _pendingChapterSeek = MutableStateFlow<PendingChapterSeek?>(null)
+  val pendingChapterSeek: StateFlow<PendingChapterSeek?> = _pendingChapterSeek.asStateFlow()
+
+  fun resolveChapterIndex(
+    chapters: List<dev.vivvvek.seeker.Segment>,
+    positionSeconds: Float,
+    pendingSeek: PendingChapterSeek? = _pendingChapterSeek.value,
+  ): Int {
+    val activePending =
+      pendingSeek?.takeIf {
+        it.generation == PlaybackSession.state.value.generation &&
+          positionSeconds >= it.targetSeconds - CHAPTER_SEEK_LANDING_TOLERANCE_SECONDS &&
+          positionSeconds <= it.targetSeconds
+      }
+    if (activePending != null) {
+      val targetIndex = chapters.indexOfFirst { it.start == activePending.targetSeconds }
+      if (targetIndex >= 0) return targetIndex
+    }
+    return chapters.indexOfLast { it.start <= positionSeconds }
+  }
+
   // Serial of the final request whose target the thumb holds until mpv lands there, or 0.
   private val settlingScrubSerial = AtomicLong()
   private val scrubSeekWorker: Job by lazy { launchScrubSeekWorker() }
@@ -4143,6 +4175,16 @@ class PlayerViewModel(
 
   private fun publishPrecisePosition(time: Double) {
     val posFloat = time.toFloat()
+    val pending = _pendingChapterSeek.value
+    if (pending != null &&
+      (
+        pending.generation != PlaybackSession.state.value.generation ||
+          posFloat >= pending.targetSeconds ||
+          posFloat < pending.targetSeconds - CHAPTER_SEEK_LANDING_TOLERANCE_SECONDS
+      )
+    ) {
+      _pendingChapterSeek.value = null
+    }
     if (isScrubHoldingPosition() || _precisePosition.value == posFloat) return
     _precisePosition.value = posFloat
     updateLyricsActiveLine()
@@ -4151,6 +4193,7 @@ class PlayerViewModel(
   private companion object {
     const val TAG = "PlayerViewModel"
     const val AUTO_SHOW_SKIP_CHIP_DURATION = 10.0
+    const val CHAPTER_SEEK_LANDING_TOLERANCE_SECONDS = 0.25f
 
     // mpv-android's seekbar step (SEEK_BAR_PRECISION = 2). Finer moves only re-decode the same frame.
     const val SCRUB_SEEK_STEP_SECONDS = 0.5
@@ -6034,6 +6077,7 @@ class PlayerViewModel(
   /** Ends a seekbar drag or tap. The thumb stays on [position] until mpv has landed there. */
   fun seekFromScrub(position: Float) {
     if (!position.isFinite()) return
+    _pendingChapterSeek.value = null
     val target = clampSeekTarget(position.toDouble())
     cancelFrameSeek()
     lastScrubTarget = Double.NaN
@@ -6048,6 +6092,7 @@ class PlayerViewModel(
    */
   fun gestureSeekTo(position: Float) {
     if (!position.isFinite()) return
+    _pendingChapterSeek.value = null
     val target = clampSeekTarget(position.toDouble())
     isGestureSeeking = true
     _precisePosition.value = target.toFloat()
@@ -6119,6 +6164,7 @@ class PlayerViewModel(
 
   /** Drops scrub seeks that have not reached mpv yet, so they can never land after a newer seek. */
   private fun cancelScrubSeeks() {
+    _pendingChapterSeek.value = null
     scrubEpoch.incrementAndGet()
     scrubSerial.incrementAndGet()
     settlingScrubSerial.set(0L)
