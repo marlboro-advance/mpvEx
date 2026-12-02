@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.concurrent.TimeUnit
@@ -72,6 +73,7 @@ object UpdateWork {
   const val DOWNLOAD_WORK = "app-update-download"
   private const val CHECK_WORK = "app-update-check"
   private const val AUTO_INSTALL_KEY = "auto_install_updates"
+  private const val BETA_OFFER_KEY = "beta_offer"
   private val json = Json { ignoreUnknownKeys = true }
   private val enqueueMutex = Mutex()
   internal val downloadMutex = Mutex()
@@ -120,24 +122,88 @@ object UpdateWork {
     BuildConfig.ENABLE_UPDATE_FEATURE &&
       context.getSharedPreferences("mpvrx_prefs", Context.MODE_PRIVATE).getBoolean(AUTO_INSTALL_KEY, false)
 
+  internal fun automaticAllowed(
+    context: Context,
+    release: Release,
+  ): Boolean =
+    automaticEnabled(context) && !release.isCiBuild && !UpdateManager.usesCiUpdates(context)
+
   fun schedule(context: Context) {
     if (!BuildConfig.ENABLE_UPDATE_FEATURE) return
     val workManager = WorkManager.getInstance(context)
-    if (!automaticEnabled(context)) {
+    val beta = UpdateManager.usesCiUpdates(context)
+    if (!beta && !automaticEnabled(context)) {
       workManager.cancelUniqueWork(CHECK_WORK)
       return
     }
     val request =
-      PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.DAYS)
+      PeriodicWorkRequestBuilder<UpdateCheckWorker>(if (beta) 15L else 24 * 60L, TimeUnit.MINUTES)
         .setConstraints(
           Constraints
             .Builder()
-            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .setRequiredNetworkType(if (beta) NetworkType.CONNECTED else NetworkType.UNMETERED)
             .setRequiresBatteryNotLow(true)
             .setRequiresStorageNotLow(true)
             .build(),
         ).build()
-    workManager.enqueueUniquePeriodicWork(CHECK_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+    workManager.enqueueUniquePeriodicWork(CHECK_WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
+  }
+
+  suspend fun offerBetaUpdate(
+    context: Context,
+    release: Release,
+  ): Unit = withContext(Dispatchers.IO) {
+    synchronized(this@UpdateWork) {
+      val code = release.ciBaseCode ?: return@synchronized
+      if (!UpdateManager.usesCiUpdates(context)) return@synchronized
+      if ((betaOffer(context)?.ciBaseCode ?: 0L) >= code ||
+        state(context).value.release?.tagName == release.tagName
+      ) {
+        return@synchronized
+      }
+      val prefs = storage(context)
+      check(prefs.edit().putString(BETA_OFFER_KEY, json.encodeToString(release)).commit())
+      if (!UpdateNotifications.betaAvailable(context, release)) prefs.edit().remove(BETA_OFFER_KEY).apply()
+    }
+  }
+
+  private fun betaOffer(context: Context): Release? {
+    val saved = storage(context).getString(BETA_OFFER_KEY, null) ?: return null
+    return try {
+      json.decodeFromString<Release>(saved)
+    } catch (error: SerializationException) {
+      Log.w("AppUpdate", "Could not read the saved Beta update", error)
+      null
+    }
+  }
+
+  @Synchronized
+  internal fun dismissBetaOffer(
+    context: Context,
+    tag: String? = null,
+  ) {
+    if (tag != null && betaOffer(context)?.tagName != tag) return
+    UpdateNotifications.cancelBeta(context)
+    if (tag == null) storage(context).edit().remove(BETA_OFFER_KEY).apply()
+  }
+
+  internal suspend fun downloadBetaOffer(
+    context: Context,
+    tag: String,
+  ) {
+    if (!UpdateManager.usesCiUpdates(context)) return
+    val release = betaOffer(context)?.takeIf { it.isCiBuild && it.tagName == tag } ?: return
+    val manager = UpdateManager(context)
+    if (manager.isInstalledRelease(release)) {
+      dismissBetaOffer(context, tag)
+      return
+    }
+    if (manager.selectUpdateAsset(release) == null) {
+      Log.w("AppUpdate", "No verified APK for notified Beta update $tag")
+      return
+    }
+    // The notification tap is an explicit install request, not unattended background updating.
+    enqueue(context, release)
   }
 
   suspend fun setAutomatic(
@@ -193,7 +259,7 @@ object UpdateWork {
     withContext(Dispatchers.IO) {
       if (!BuildConfig.ENABLE_UPDATE_FEATURE) return@withContext false
       enqueueMutex.withLock {
-        if (automatic && !automaticEnabled(context)) return@withLock false
+        if (automatic && !automaticAllowed(context, release)) return@withLock false
         val current = state(context).value
         if (current.stage == UpdateStage.INSTALLING || current.stage == UpdateStage.APPROVAL) return@withLock false
         val manager = WorkManager.getInstance(context)
@@ -220,6 +286,7 @@ object UpdateWork {
         update(context) { UpdateTaskState(release, request.id.toString(), UpdateStage.QUEUED, automatic) }
         try {
           manager.enqueueUniqueWork(DOWNLOAD_WORK, ExistingWorkPolicy.KEEP, request).result.get()
+          if (release.isCiBuild) dismissBetaOffer(context, release.tagName)
           true
         } catch (error: Exception) {
           update(context) { it.copy(stage = UpdateStage.FAILED, downloadError = true) }
@@ -286,17 +353,25 @@ class UpdateCheckWorker(
 ) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
     val context = applicationContext
-    if (!UpdateWork.automaticEnabled(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return Result.success()
+    val beta = UpdateManager.usesCiUpdates(context)
+    if (!beta && (!UpdateWork.automaticEnabled(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.S)) {
+      return Result.success()
+    }
     if (UpdateWork.state(context).value.busy) return Result.success()
     return try {
       val release = UpdateManager(context).checkForUpdate()
-      if (release != null && UpdateWork.automaticEnabled(context)) {
-        UpdateWork.enqueue(context, release, automatic = true)
+      if (release != null) {
+        if (release.isCiBuild) {
+          UpdateWork.offerBetaUpdate(context, release)
+        } else if (UpdateWork.automaticAllowed(context, release)) {
+          UpdateWork.enqueue(context, release, automatic = true)
+        }
       }
       Result.success()
     } catch (cancelled: CancellationException) {
       throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+      Log.w("UpdateWork", "Background update check failed", error)
       if (runAttemptCount < 3) Result.retry() else Result.failure()
     }
   }
@@ -319,7 +394,7 @@ class UpdateDownloadWorker(
         ) {
           return@withContext Result.success()
         }
-        if (initial.automatic && !UpdateWork.automaticEnabled(context)) return@withContext Result.success()
+        if (initial.automatic && !UpdateWork.automaticAllowed(context, release)) return@withContext Result.success()
         val manager = UpdateManager(context)
         try {
           if (manager.getApkFile(release) == null) {
@@ -365,17 +440,17 @@ class UpdateDownloadWorker(
           }
           if (UpdateWork.state(context).value.stage != UpdateStage.READY) return@withContext Result.success()
           if (initial.automatic &&
-            (!UpdateWork.safeToInstallAutomatically() || !UpdateWork.automaticEnabled(context))
+            (!UpdateWork.safeToInstallAutomatically() || !UpdateWork.automaticAllowed(context, release))
           ) {
             UpdateNotifications.status(context, UpdateStage.READY)
-            return@withContext if (UpdateWork.automaticEnabled(context)) Result.retry() else Result.success()
+            return@withContext if (UpdateWork.automaticAllowed(context, release)) Result.retry() else Result.success()
           }
           UpdateInstaller.install(context, release, automatic = initial.automatic)
           val afterInstall = UpdateWork.state(context).value
           if (initial.automatic &&
             afterInstall.automatic &&
             afterInstall.stage == UpdateStage.READY &&
-            UpdateWork.automaticEnabled(context)
+            UpdateWork.automaticAllowed(context, release)
           ) {
             Result.retry()
           } else {

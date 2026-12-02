@@ -76,6 +76,7 @@ fun UpdateSheet(
         when {
           state.readyToInstall -> R.string.update_ready_to_install
           latestVersion.isNullOrBlank() -> R.string.pref_section_updates
+          release?.isCiBuild == true -> R.string.update_beta_available
           else -> R.string.update_available
         },
       ),
@@ -119,6 +120,14 @@ fun UpdateSheet(
         if (release != null && asset != null) {
           Spacer(Modifier.height(8.dp))
           VersionTransitionRow(currentVersion, releaseVersion(release))
+          if (release.isCiRollback) {
+            Text(
+              stringResource(R.string.update_ci_rollback_warning),
+              modifier = Modifier.padding(top = 8.dp),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = MaterialTheme.typography.bodyMedium,
+            )
+          }
           Spacer(Modifier.height(8.dp))
           ReleaseMetaRow(
             publishedAt = release.publishedAt,
@@ -200,7 +209,8 @@ fun UpdateSheet(
   }
 }
 
-private fun releaseVersion(release: Release): String = release.tagName.removePrefix("v")
+private fun releaseVersion(release: Release): String =
+  if (release.isCiBuild) release.name.removePrefix("mpvRx ") else release.tagName.removePrefix("v")
 
 @Composable
 private fun VersionTransitionRow(

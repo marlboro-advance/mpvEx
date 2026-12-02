@@ -3,6 +3,7 @@ import com.android.build.api.instrumentation.ClassContext
 import com.android.build.api.instrumentation.ClassData
 import com.android.build.api.instrumentation.InstrumentationParameters
 import com.android.build.api.instrumentation.InstrumentationScope
+import com.android.build.api.variant.BuildConfigField
 import com.android.build.api.variant.FilterConfiguration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.objectweb.asm.ClassVisitor
@@ -62,6 +63,16 @@ val isBundleBuild =
 val releaseVersionCode = 306
 val versionCodeBandSize = 10_000
 val stableVersionCode = releaseVersionCode * versionCodeBandSize + (versionCodeBandSize - 1)
+val ciUpdateBaseCode =
+  providers.gradleProperty("ciUpdateBaseCode").orNull?.let { value ->
+    val code = value.toIntOrNull()
+    require(code != null && code > stableVersionCode && code <= 209_999_999) { "Invalid CI update version code" }
+    code
+  }
+val ciStableVersion = providers.gradleProperty("ciStableVersion").orNull.orEmpty()
+require(ciUpdateBaseCode == null || ciStableVersion.matches(Regex("""\d+\.\d+\.\d+"""))) {
+  "CI builds require the current master version name"
+}
 
 plugins {
   alias(libs.plugins.android.application)
@@ -325,6 +336,16 @@ androidComponents {
         variant.productFlavors.any { (dimension, flavor) ->
           dimension == "distribution" && flavor == "playstore"
         }
+    val isCiUpdate =
+      ciUpdateBaseCode != null &&
+        variant.buildType == "release" &&
+        variant.productFlavors.any { (dimension, flavor) ->
+          dimension == "distribution" && flavor in sideloadDistributions
+        }
+    checkNotNull(variant.buildConfigFields) { "The update channel needs BuildConfig fields" }.put(
+      "CI_STABLE_VERSION",
+      BuildConfigField("String", "\"${if (isCiUpdate) ciStableVersion else ""}\"", null),
+    )
 
     variant.outputs.forEach { output ->
       val abi =
@@ -354,7 +375,8 @@ androidComponents {
           },
         )
       } else {
-        output.versionCode.set((output.versionCode.orNull ?: stableVersionCode) * 10 + (abiCodes[abi] ?: 0))
+        val baseCode = if (isCiUpdate) checkNotNull(ciUpdateBaseCode) else output.versionCode.orNull ?: stableVersionCode
+        output.versionCode.set(baseCode * 10 + (abiCodes[abi] ?: 0))
       }
     }
   }

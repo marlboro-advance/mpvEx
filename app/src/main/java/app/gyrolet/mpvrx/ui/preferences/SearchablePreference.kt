@@ -2747,6 +2747,14 @@ object SearchablePreferences {
           anchorItemIndex = 0,
           SearchEntrySpec(R.string.ui_auto_check_for_updates, listOf("update", "automatic", "startup")),
         )
+        if (!app.gyrolet.mpvrx.BuildConfig.DEBUG) {
+          addSearchEntries(
+            category = "About",
+            screen = AboutScreen,
+            anchorItemIndex = 0,
+            SearchEntrySpec(R.string.update_use_ci_builds, listOf("update", "channel", "CI", "nightly", "rollback")),
+          )
+        }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
           addSearchEntries(
             category = "About",

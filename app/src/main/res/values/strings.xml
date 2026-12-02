@@ -3034,6 +3034,10 @@
   <string name="update_checking_download">Checking downloaded APK…</string>
   <string name="update_check_failed">Could not check for updates. Check your connection or try again later.</string>
   <string name="update_auto_install">Automatically download and install</string>
+  <string name="update_use_ci_builds">Beta Update</string>
+  <string name="update_use_ci_builds_summary">Get notified about new CI builds. Tap Download in the notification to download and start installation. Beta builds may contain bugs.</string>
+  <string name="update_beta_available">Beta Update available</string>
+  <string name="update_ci_rollback_warning">This build restores older app code. Review the release notes and back up your settings before installing.</string>
   <string name="update_download_and_install">Download and install</string>
   <string name="update_background_downloading">Downloading app update…</string>
   <string name="update_installing">Installing update…</string>

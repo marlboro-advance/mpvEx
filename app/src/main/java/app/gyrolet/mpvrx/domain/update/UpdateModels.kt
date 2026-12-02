@@ -12,6 +12,9 @@ package app.gyrolet.mpvrx.domain.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+// Leave Release's generated serialization companion accessible to other classes.
+private val CI_RELEASE_TAG = Regex("ci-([1-9][0-9]{0,8})(?:-rollback)?")
+
 @Serializable
 data class Release(
   @SerialName("tag_name") val tagName: String,
@@ -19,9 +22,37 @@ data class Release(
   @SerialName("body") val body: String,
   @SerialName("published_at") val publishedAt: String,
   @SerialName("assets") val assets: List<Asset>,
-  // GitHub releases have no channel; only records saved from retired feeds carry one.
+  // Only records saved from retired feeds carry this field.
   @SerialName("channel") val channel: String? = null,
-)
+) {
+  internal val ciBaseCode: Long?
+    get() =
+      CI_RELEASE_TAG
+        .matchEntire(tagName)
+        ?.groupValues
+        ?.get(1)
+        ?.toLongOrNull()
+        ?.takeIf { it in 1L..209_999_999L }
+
+  internal val isCiBuild: Boolean get() = ciBaseCode != null
+  internal val isCiRollback: Boolean get() = isCiBuild && tagName.endsWith("-rollback")
+
+  internal fun ciApkVersionCode(asset: Asset): Long? {
+    val baseCode = ciBaseCode ?: return null
+    val variant = asset.name.removePrefix("mpvRx-").removeSuffix("-$tagName.apk")
+    if (asset.name != "mpvRx-$variant-$tagName.apk") return null
+    val abiCode =
+      when (variant) {
+        APK_UNIVERSAL, APK_VARIANT_FONGMI, APK_VARIANT_NO_VULKAN -> 0
+        "armeabi-v7a" -> 1
+        "arm64-v8a" -> 2
+        "x86" -> 3
+        "x86_64" -> 4
+        else -> return null
+      }
+    return baseCode * 10 + abiCode
+  }
+}
 
 @Serializable
 data class Asset(

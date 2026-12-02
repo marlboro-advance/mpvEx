@@ -52,7 +52,7 @@ object UpdateInstaller {
       val previous = UpdateWork.state(context).value
       if (previous.stage == UpdateStage.INSTALLING || previous.stage == UpdateStage.APPROVAL) return@withLock
       if (automatic &&
-        (!previous.automatic || !UpdateWork.automaticEnabled(context) || !UpdateWork.safeToInstallAutomatically())
+        (!previous.automatic || !UpdateWork.automaticAllowed(context, release) || !UpdateWork.safeToInstallAutomatically())
       ) {
         return@withLock
       }
@@ -67,7 +67,7 @@ object UpdateInstaller {
         return@withLock
       }
       try {
-        validatePackage(context, file)
+        validatePackage(context, file, release)
       } catch (error: Exception) {
         installFailed(context, error)
         return@withLock
@@ -86,7 +86,13 @@ object UpdateInstaller {
             setAppPackageName(context.packageName)
             setSize(file.length())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-              setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+              setRequireUserAction(
+                if (release.isCiRollback) {
+                  PackageInstaller.SessionParams.USER_ACTION_REQUIRED
+                } else {
+                  PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                },
+              )
             }
           }
         sessionId = installer.createSession(params)
@@ -117,7 +123,7 @@ object UpdateInstaller {
           }
           currentCoroutineContext().ensureActive()
           // Recheck after the potentially long APK copy: never interrupt newly started playback.
-          if (automatic && (!UpdateWork.automaticEnabled(context) || !UpdateWork.safeToInstallAutomatically())) {
+          if (automatic && (!UpdateWork.automaticAllowed(context, release) || !UpdateWork.safeToInstallAutomatically())) {
             UpdateWork.update(context) { it.copy(stage = UpdateStage.READY, sessionId = -1, sessionToken = "") }
             return@withLock
           }
@@ -224,7 +230,7 @@ object UpdateInstaller {
       return@withContext
     }
     try {
-      validatePackage(context, file)
+      validatePackage(context, file, release)
     } catch (error: Exception) {
       installFailed(context, error)
       return@withContext
@@ -299,6 +305,7 @@ object UpdateInstaller {
   private fun validatePackage(
     context: Context,
     file: File,
+    release: Release,
   ) {
     val manager = context.packageManager
     val flags =
@@ -312,8 +319,13 @@ object UpdateInstaller {
     val candidate = manager.getPackageArchiveInfo(file.absolutePath, flags) ?: error("Invalid update APK")
     val installed = manager.getPackageInfo(context.packageName, flags)
     require(candidate.packageName == context.packageName) { "Update package does not match this app" }
-    require(PackageInfoCompat.getLongVersionCode(candidate) >= PackageInfoCompat.getLongVersionCode(installed)) {
+    val versionCode = PackageInfoCompat.getLongVersionCode(candidate)
+    require(versionCode >= PackageInfoCompat.getLongVersionCode(installed)) {
       "Update would downgrade this app"
+    }
+    if (release.isCiBuild) {
+      val asset = UpdateManager(context).selectUpdateAsset(release)
+      require(versionCode == asset?.let(release::ciApkVersionCode)) { "CI APK version does not match its release" }
     }
 
     fun currentSigners(info: PackageInfo) =
@@ -420,6 +432,7 @@ object UpdateInstaller {
         .cancelUniqueWork(UpdateWork.DOWNLOAD_WORK)
       UpdateManager(context).clearCache()
       UpdateNotifications.cancelProgress(context)
+      UpdateWork.dismissBetaOffer(context)
       if (wasOurUpdate) UpdateNotifications.status(context, UpdateStage.COMPLETE)
       UpdateWork.schedule(context)
     }
@@ -431,18 +444,27 @@ class UpdateInstallReceiver : BroadcastReceiver() {
     intent: Intent,
   ) {
     if (!BuildConfig.ENABLE_UPDATE_FEATURE) return
-    if (intent.action != UpdateInstaller.ACTION_RESULT && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+    val action = intent.action
+    if (action != UpdateInstaller.ACTION_RESULT &&
+      action != Intent.ACTION_MY_PACKAGE_REPLACED &&
+      action != UpdateNotifications.ACTION_DOWNLOAD_BETA
+    ) {
+      return
+    }
     val pending = goAsync()
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-          UpdateInstaller.completed(context)
-        } else {
-          UpdateInstaller.onResult(context, intent)
+        when (action) {
+          Intent.ACTION_MY_PACKAGE_REPLACED -> UpdateInstaller.completed(context)
+          UpdateInstaller.ACTION_RESULT -> UpdateInstaller.onResult(context, intent)
+          UpdateNotifications.ACTION_DOWNLOAD_BETA -> {
+            val tag = intent.getStringExtra(UpdateNotifications.EXTRA_BETA_TAG) ?: return@launch
+            UpdateWork.downloadBetaOffer(context, tag)
+          }
         }
       } catch (error: Exception) {
         app.gyrolet.mpvrx.utils.logging.Log
-          .w("AppUpdate", "Could not handle installer result", error)
+          .w("AppUpdate", "Could not handle the update action", error)
       } finally {
         pending.finish()
       }

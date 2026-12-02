@@ -1,9 +1,9 @@
 ---
 title: Releases and updates
-description: Understand stable releases, APK naming, update paths, and release verification.
+description: Understand stable and CI releases, APK naming, update paths, and release verification.
 ---
 
-The authoritative distribution channel is [GitHub Releases](https://github.com/Riteshp2001/mpvRx/releases). mpvRx publishes stable releases only; there is no preview or nightly channel.
+Get stable builds from [mpvRx Releases](https://github.com/Riteshp2001/mpvRx/releases). Signed sideload builds from successful `master` CI runs are published separately in [mpvRx-updates](https://github.com/Riteshp2001/mpvRx-updates/releases/latest).
 
 ## Release assets
 
@@ -15,6 +15,12 @@ A release can contain several APKs. The name identifies the native variant and, 
 - Use Obtainium to follow stable GitHub releases automatically.
 - Use the in-app update feature where available in the selected build.
 - Back up critical custom configuration before installing a new release.
+
+### Follow CI builds
+
+On a sideload edition, enable **Settings → About → Updates → Beta Update**. The app checks when it opens, about every five minutes while the browser is open, and periodically in the background when Android allows it. Tap **Download** on the update notification to download the APK and start installation. Android may still require install permission or confirmation. You can also check manually. Google Play editions do not use this feed.
+
+CI builds can have the same or an older displayed version while carrying a higher Android version code. The app preserves your APK variant and checks the package, version code, signing certificate, and checksum before installation. If maintainers publish a rollback, Android asks you to confirm it. An original APK with a lower Android version code cannot replace a newer install. Switching off CI returns to the stable feed; the next eligible stable release installs over the CI build.
 
 ## Version information
 

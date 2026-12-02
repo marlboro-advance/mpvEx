@@ -64,7 +64,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -451,6 +453,16 @@ open class MainActivity : AppCompatActivity() {
 
     val fallbackUpdateState = remember { MutableStateFlow(UpdateUiState()) }
     val updateState by (updateViewModel?.uiState ?: fallbackUpdateState).collectAsState()
+    if (updateViewModel != null) {
+      val usesCiUpdates by updateViewModel.usesCiUpdates.collectAsState()
+      LaunchedEffect(updateViewModel, usesCiUpdates) {
+        if (usesCiUpdates) {
+          this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            updateViewModel.watchCiUpdates()
+          }
+        }
+      }
+    }
     LaunchedEffect(openUpdateSheet, updateViewModel) {
       if (openUpdateSheet && updateViewModel != null) {
         updateViewModel.showPendingUpdate()
