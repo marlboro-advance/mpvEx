@@ -180,26 +180,37 @@ fun AddTrackRow(
     modifier =
       modifier
         .fillMaxWidth()
-        .tvFocusHighlight(shape, focusedScale = 1.01f)
         .clip(shape)
         .background(playerSheetSelectionColor(false))
-        .clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 56.dp)
-        .padding(horizontal = 20.dp, vertical = 8.dp),
+        .heightIn(min = 56.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Icon(
-      Icons.RoundedFilled.Add,
-      contentDescription = null,
-      modifier = Modifier.size(24.dp),
-    )
-    Text(
-      text = title,
-      style = MaterialTheme.typography.bodyLargeEmphasized,
-      modifier = Modifier.weight(1f),
-    )
+    // Keep the clickable row separate from trailing actions so TV D-Pad navigation can move right to them.
     Row(
+      modifier =
+        Modifier
+          .weight(1f)
+          .heightIn(min = 56.dp)
+          .tvFocusHighlight(shape, focusedScale = 1.01f)
+          .clip(shape)
+          .clickable(role = Role.Button, onClick = onClick)
+          .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Icon(
+        Icons.RoundedFilled.Add,
+        contentDescription = null,
+        modifier = Modifier.size(24.dp),
+      )
+      Text(
+        text = title,
+        style = MaterialTheme.typography.bodyLargeEmphasized,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    Row(
+      modifier = Modifier.padding(end = 12.dp),
       horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
       verticalAlignment = Alignment.CenterVertically,
     ) {

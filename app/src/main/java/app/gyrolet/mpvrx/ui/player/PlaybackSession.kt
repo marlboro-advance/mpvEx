@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -402,6 +403,9 @@ object PlaybackSession : MPVLib.EventObserver {
   private val observers = CopyOnWriteArraySet<MPVLib.EventObserver>()
   private val _state = MutableStateFlow(PlaybackSessionState())
   private val sleepTimerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+  @Volatile private var pendingAsyncStopJob: Job? = null
   private var sleepTimerJob: Job? = null
   private val _sleepTimerRemaining = MutableStateFlow(0)
   val sleepTimerRemaining = _sleepTimerRemaining.asStateFlow()
@@ -679,6 +683,9 @@ object PlaybackSession : MPVLib.EventObserver {
     ownerIsActive: () -> Boolean = { true },
   ): Result<Boolean> =
     runCatching {
+      pendingAsyncStopJob?.let { job ->
+        if (job.isActive) runBlocking { withTimeoutOrNull(3_000L) { job.join() } }
+      }
       nativeLock.withLock {
         if (!ownerIsActive()) throw CancellationException("Playback owner changed before initialization")
         if (initialized && activeCoreConfigurationKey == coreConfigurationKey) {
@@ -1092,10 +1099,13 @@ object PlaybackSession : MPVLib.EventObserver {
   fun isRendererReadyFor(owner: Any): Boolean =
     nativeLock.withLock { rendererOutputReady && _state.value.surfaceAttached && attachedSurfaceOwner === owner }
 
-  fun unbindSurface(owner: Any): Boolean =
+  fun unbindSurface(
+    owner: Any,
+    teardown: Boolean = false,
+  ): Boolean =
     withCore(default = false) {
       if (attachedSurfaceOwner !== owner || !_state.value.surfaceAttached) return@withCore false
-      detachRendererSurfaceLocked(overlayOwner = owner, surfaceLost = true)
+      detachRendererSurfaceLocked(overlayOwner = owner, surfaceLost = true, teardown = teardown)
       true
     }
 
@@ -1109,16 +1119,17 @@ object PlaybackSession : MPVLib.EventObserver {
   private fun detachRendererSurfaceLocked(
     overlayOwner: Any? = null,
     surfaceLost: Boolean = false,
+    teardown: Boolean = false,
   ) {
     ++surfaceAttachmentToken
-    val keepVideoTrack = keepsVideoTrackAcrossDetachLocked(surfaceLost)
+    val keepVideoTrack = !teardown && keepsVideoTrackAcrossDetachLocked(surfaceLost)
     if (keepVideoTrack) {
       Log.d(
         TAG,
         "Video track kept across Surface loss to preserve the demuxer cache: " +
           "generation=${_state.value.generation}, phase=${_state.value.phase}",
       )
-    } else {
+    } else if (!teardown || !BuildConfig.MPV_SUPPORTS_IN_PLACE_SURFACE) {
       suspendVideoTrackLocked()
     }
     rendererOutputReady = false
@@ -1239,61 +1250,78 @@ object PlaybackSession : MPVLib.EventObserver {
       true
     }
 
+  fun stopAsync(clearQueue: Boolean = true) {
+    val expectedGeneration = _state.value.generation
+    if (!initialized || _state.value.phase == PlaybackPhase.UNINITIALIZED) return
+    pendingAsyncStopJob =
+      teardownScope.launch {
+        withCore(Unit) {
+          if (_state.value.generation == expectedGeneration) {
+            stopLocked(clearQueue)
+          }
+        }
+      }
+  }
+
   fun stop(clearQueue: Boolean = true) {
     withCore(Unit) {
-      clearSleepTimerLocked()
-      clearSessionBatteryMeasurementLocked()
-      AudiobookPlayback.capture()
-      loadedPlaybackItem = null
-      AudiobookPlayback.clearTimer()
-      val previousPhase = _state.value.phase
-      if (previousPhase == PlaybackPhase.STOPPING) {
-        pendingStopClearQueue = pendingStopClearQueue || clearQueue
-        return@withCore
-      }
+      stopLocked(clearQueue)
+    }
+  }
 
-      val nextGeneration = _state.value.generation + 1L
-      supersededStopGeneration = 0L
-      suspendedVideoTrack = null
-      deferredVideoSelectionGeneration = null
-      desiredPaused = true
-      loadedGeneration = 0L
-      pendingPositionRestoreGeneration = 0L
-      pendingPositionRestoreOverride = null
-      initialPositionGeneration = 0L
+  private fun stopLocked(clearQueue: Boolean) {
+    clearSleepTimerLocked()
+    clearSessionBatteryMeasurementLocked()
+    AudiobookPlayback.capture()
+    loadedPlaybackItem = null
+    AudiobookPlayback.clearTimer()
+    val previousPhase = _state.value.phase
+    if (previousPhase == PlaybackPhase.STOPPING) {
+      pendingStopClearQueue = pendingStopClearQueue || clearQueue
+      return
+    }
 
-      // Ambient shaders contain dimensions and scale baked for one video. Never leave them attached
-      // to the process-wide core after playback ends, even if the Activity/ViewModel that created
-      // them has already gone away.
-      clearAmbientShadersLocked(resetDesired = true)
+    val nextGeneration = _state.value.generation + 1L
+    supersededStopGeneration = 0L
+    suspendedVideoTrack = null
+    deferredVideoSelectionGeneration = null
+    desiredPaused = true
+    loadedGeneration = 0L
+    pendingPositionRestoreGeneration = 0L
+    pendingPositionRestoreOverride = null
+    initialPositionGeneration = 0L
 
-      // Stop/quit must silence the native audio output before its decoder/output queues are torn
-      // down, so no buffered tail escapes after the Activity has already disappeared.
-      beginPlaybackTransitionAudioGuardLocked(canRestore = false)
-      runCatching { MPVLib.setPropertyBoolean("pause", true) }
-      pendingStopClearQueue = clearQueue
-      updateState {
-        it.copy(
-          phase = PlaybackPhase.STOPPING,
-          generation = nextGeneration,
-          activeGeneration = nextGeneration,
-          paused = true,
-          error = null,
-        )
-      }
-      propBoolean.emit("pause", true)
-      clearTimelinePropertiesLocked()
-      PlaybackPerformanceTrace.mark("MPV_STOP_SENT", "generation=$nextGeneration")
+    // Ambient shaders contain dimensions and scale baked for one video. Never leave them attached
+    // to the process-wide core after playback ends, even if the Activity/ViewModel that created
+    // them has already gone away.
+    clearAmbientShadersLocked(resetDesired = true)
 
-      if (previousPhase !in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
-        finalizeStopLocked()
-      } else {
-        runCatching { MPVLib.command("stop") }
-          .onFailure { error ->
-            Log.e(TAG, "Failed to stop libmpv playback", error)
-            finalizeStopLocked()
-          }
-      }
+    // Stop/quit must silence the native audio output before its decoder/output queues are torn
+    // down, so no buffered tail escapes after the Activity has already disappeared.
+    beginPlaybackTransitionAudioGuardLocked(canRestore = false)
+    runCatching { MPVLib.setPropertyBoolean("pause", true) }
+    pendingStopClearQueue = clearQueue
+    updateState {
+      it.copy(
+        phase = PlaybackPhase.STOPPING,
+        generation = nextGeneration,
+        activeGeneration = nextGeneration,
+        paused = true,
+        error = null,
+      )
+    }
+    propBoolean.emit("pause", true)
+    clearTimelinePropertiesLocked()
+    PlaybackPerformanceTrace.mark("MPV_STOP_SENT", "generation=$nextGeneration")
+
+    if (previousPhase !in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
+      finalizeStopLocked()
+    } else {
+      runCatching { MPVLib.command("stop") }
+        .onFailure { error ->
+          Log.e(TAG, "Failed to stop libmpv playback", error)
+          finalizeStopLocked()
+        }
     }
   }
 
@@ -1308,6 +1336,9 @@ object PlaybackSession : MPVLib.EventObserver {
    * lifetime can be transferred with equivalent guarantees.
    */
   suspend fun awaitStopCompletion(timeoutMillis: Long = 3_000L): Boolean {
+    pendingAsyncStopJob?.let { job ->
+      if (job.isActive) withTimeoutOrNull(timeoutMillis) { job.join() }
+    }
     if (_state.value.phase != PlaybackPhase.STOPPING) return true
     if (trySupersedeStopForReplacement()) return true
 

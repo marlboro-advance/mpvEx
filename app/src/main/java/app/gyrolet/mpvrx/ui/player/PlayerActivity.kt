@@ -2197,20 +2197,21 @@ class PlayerActivity :
     }
 
     if (!keepBackgroundPlaybackAlive) {
-      // Start the terminal stop while the Surface is still valid. This closes the window where a
-      // late seek/video-reconfig could construct MediaCodec with a null native window.
+      // Detach the Surface before stopping asynchronously so MediaCodec/demuxer teardown does
+      // not block the main thread during Activity exit while the file browser resumes.
       viewModel.onMpvCoreStopping()
       MediaPlaybackService.prepareForMpvShutdown()
+      runCatching { player.releaseSurface() }
+        .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
       if (!pipDismissalCommitted) {
         endBackgroundPlayback()
-        PlaybackSession.stop(clearQueue = true)
+        PlaybackSession.stopAsync(clearQueue = true)
       }
     } else {
       PlaybackSession.markBackground()
+      runCatching { player.releaseSurface() }
+        .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
     }
-
-    runCatching { player.releaseSurface() }
-      .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
   }
 
   private fun observePlaybackSessionQueue() {
@@ -2405,6 +2406,7 @@ class PlayerActivity :
 
         // Clean up service when finishing
         if (!isBackgroundPlaybackSessionActive) {
+          player.isExiting = true
           endBackgroundPlayback()
         }
       }
@@ -2537,6 +2539,7 @@ class PlayerActivity :
 
         // Clean up service when finishing
         if (!isBackgroundPlaybackSessionActive) {
+          player.isExiting = true
           endBackgroundPlayback()
         }
       }
