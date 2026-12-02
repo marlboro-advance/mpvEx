@@ -757,8 +757,26 @@ private fun AudioSpectrumCaptureEffect(
     visualizerWasOn = visualizerOn
   }
 
-  DisposableEffect(enabled, hasRecordPermission, features) {
-    val analyzer = if (enabled && hasRecordPermission) AudioSpectrumAnalyzer(features) else null
+  var isLifecycleStarted by remember {
+    mutableStateOf(true)
+  }
+  val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    isLifecycleStarted =
+      lifecycleOwner.lifecycle.currentState
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val observer =
+      androidx.lifecycle.LifecycleEventObserver { _, _ ->
+        isLifecycleStarted =
+          lifecycleOwner.lifecycle.currentState
+            .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  DisposableEffect(enabled, hasRecordPermission, features, isLifecycleStarted) {
+    val analyzer = if (enabled && hasRecordPermission && isLifecycleStarted) AudioSpectrumAnalyzer(features) else null
     val job =
       scope.launch(Dispatchers.Default) {
         while (isActive && analyzer != null) {

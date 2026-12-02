@@ -613,6 +613,7 @@ class PlayerActivity :
               // Focus callbacks must not use the ordinary pause action: it abandons focus and can
               // erase the resume intent while Android is still dispatching a transient focus cycle.
               PlaybackSession.setPropertyBoolean("pause", true)
+              abandonAudioFocus()
             }
           }
 

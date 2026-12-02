@@ -311,8 +311,10 @@ internal object CrashMonitor {
       ApplicationExitInfo.REASON_CRASH_NATIVE,
       ApplicationExitInfo.REASON_ANR,
       ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
-      ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
       -> true
+      // Cached-process kills for background resource limits do not reflect a user-facing crash.
+      ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
+      -> exit.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
       // Low memory or signal kills only matter when the user was looking at the app.
       ApplicationExitInfo.REASON_LOW_MEMORY,
       ApplicationExitInfo.REASON_SIGNALED,

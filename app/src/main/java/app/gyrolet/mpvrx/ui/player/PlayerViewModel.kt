@@ -3072,6 +3072,12 @@ class PlayerViewModel(
             Log.w(TAG, "Playback position polling failed", error)
           }
         }
+        if (paused == true && !app.gyrolet.mpvrx.App.isInForeground) {
+          PlaybackSession.state.first {
+            !it.paused || it.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+          }
+          continue
+        }
         val intervalMs =
           when {
             paused == true -> 1000L // Reduce polling frequency when paused to conserve CPU/battery

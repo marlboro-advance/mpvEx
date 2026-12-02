@@ -13,16 +13,17 @@ import android.opengl.GLSurfaceView
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.sin
 
 @Composable
@@ -111,15 +112,15 @@ internal fun rememberAudioVisualizerFeatures(
   volumeScale: Float,
 ): AudioFeatures {
   val features = remember { AudioFeatures() }
-  val scope = rememberCoroutineScope()
+  val lifecycleOwner = LocalLifecycleOwner.current
 
   LaunchedEffect(volumeScale) {
     features.volumeScale = volumeScale.coerceIn(0f, 1f)
   }
 
-  DisposableEffect(isPlaying) {
-    val job =
-      scope.launch(Dispatchers.Default) {
+  LaunchedEffect(isPlaying, lifecycleOwner) {
+    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      withContext(Dispatchers.Default) {
         while (isActive) {
           val captureEpoch = features.lastCaptureNanos
           val realCapture = features.active && features.hasRecentCapture(1_500_000_000L)
@@ -142,7 +143,7 @@ internal fun rememberAudioVisualizerFeatures(
           delay(33)
         }
       }
-    onDispose { job.cancel() }
+    }
   }
   return features
 }
