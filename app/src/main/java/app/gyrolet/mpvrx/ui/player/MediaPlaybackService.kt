@@ -345,6 +345,7 @@ class MediaPlaybackService :
 
   // Playlist state — mirrored from PlayerActivity so the notification intent can restore it
   private var notificationIsAudio: Boolean = false
+  private var audioPresentationItemId: String? = null
 
   @Volatile
   private var lastSessionUpdateTime = 0L
@@ -858,6 +859,8 @@ class MediaPlaybackService :
     intent.getStringExtra("media_artist")?.takeIf { it.isNotBlank() }?.let { mediaArtist = it }
     if (intent.hasExtra("audio_background_playback")) {
       val isAudio = intent.getBooleanExtra("audio_background_playback", false)
+      audioPresentationItemId =
+        identifier.takeIf { isAudio && current.declaredMediaKind() == DeclaredPlaybackMediaKind.VIDEO }
       usesAudioBackgroundPlayback = isAudio
       notificationIsAudio = isAudio
     }
@@ -1005,6 +1008,11 @@ class MediaPlaybackService :
   }
 
   fun setPlaylistInfo(isAudio: Boolean) {
+    val currentItem = PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem
+    audioPresentationItemId =
+      currentItem
+        ?.stableId
+        ?.takeIf { isAudio && currentItem.declaredMediaKind() == DeclaredPlaybackMediaKind.VIDEO }
     notificationIsAudio = isAudio
     usesAudioBackgroundPlayback = isAudio
   }
@@ -1120,6 +1128,7 @@ class MediaPlaybackService :
   private fun applySessionItem(item: PlaybackItem) {
     val itemChanged = mediaIdentifier != item.stableId || mediaUri != item.originalUri
     val artworkChanged = activeArtworkUri != item.artworkUri
+    if (audioPresentationItemId != item.stableId) audioPresentationItemId = null
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     notificationIsAudio = isAudio
     usesAudioBackgroundPlayback = isAudio
@@ -1191,10 +1200,14 @@ class MediaPlaybackService :
     item: PlaybackItem,
     fallback: Boolean,
   ): Boolean =
-    when (item.declaredMediaKind()) {
-      DeclaredPlaybackMediaKind.AUDIO -> true
-      DeclaredPlaybackMediaKind.VIDEO -> false
-      DeclaredPlaybackMediaKind.UNKNOWN -> fallback
+    if (audioPresentationItemId != null && item.stableId == audioPresentationItemId) {
+      true
+    } else {
+      when (item.declaredMediaKind()) {
+        DeclaredPlaybackMediaKind.AUDIO -> true
+        DeclaredPlaybackMediaKind.VIDEO -> false
+        DeclaredPlaybackMediaKind.UNKNOWN -> fallback
+      }
     }
 
   private fun syncQueueState(queueState: PlaybackQueueState) {

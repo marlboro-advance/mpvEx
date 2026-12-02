@@ -895,6 +895,13 @@ class PlayerActivity :
     if (attachedToCurrentSession && intent.getBooleanExtra(EXTRA_PLAYER_PRESENTATION_VIDEO, false)) {
       viewModel.setAudioPlayerPresentation(false)
       intent.removeExtra(EXTRA_PLAYER_PRESENTATION_VIDEO)
+    } else if (
+      attachedToCurrentSession &&
+      intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER &&
+      intent.getBooleanExtra("is_audio", false) &&
+      !isCurrentMediaKnownAudio()
+    ) {
+      viewModel.setAudioPlayerPresentation(true)
     }
     if (!attachedToCurrentSession && !restoredSavedPlaylistItem && playlist.isNotEmpty()) {
       pendingSavedPlaylistSelection = null
@@ -1254,7 +1261,7 @@ class PlayerActivity :
       !isTelevision &&
         !isMiniPlayerEnabled() &&
         isReady &&
-        playerPreferences.videoBackgroundPlayback.get() &&
+        (playerPreferences.videoBackgroundPlayback.get() || isAudioPresentationActive()) &&
         playerPreferences.videoBackgroundOnBack.get()
 
     if (!videoContinuesInBackground && isReady && gesturePreferences.confirmBackToExit.get()) {
@@ -4296,11 +4303,15 @@ class PlayerActivity :
     if (!requestAudioFocus()) PlaybackSession.setPropertyBoolean("pause", true)
   }
 
-  /** Audio and audiobooks always keep playing in the background. */
+  private fun isAudioPresentationActive(): Boolean =
+    viewModelHostAttached && viewModel.playerPresentation.value == true
+
+  /** Audio, audiobooks, and videos in Video-to-Audio mode always keep playing in the background. */
   private fun isAudioBackgroundPlayback(): Boolean =
     PlaybackSession.state.value.currentItem
       ?.audiobook != null ||
-      isCurrentPlaybackAudio()
+      isCurrentPlaybackAudio() ||
+      isAudioPresentationActive()
 
   /** A video keeps playing after Home, an app switch or screen-off with the switch on, or once. */
   private fun isBackgroundPlaybackEnabled(): Boolean =
@@ -8100,7 +8111,7 @@ class PlayerActivity :
           putExtra("media_uri", it.originalUri)
           putExtra("media_identifier", it.stableId)
         }
-        putExtra("audio_background_playback", isCurrentPlaybackAudio())
+        putExtra("audio_background_playback", isAudioBackgroundPlayback())
         putExtra(
           MediaPlaybackService.EXTRA_EXTERNAL_DISPLAY_ACTIVE,
           externalDisplayManager?.isActive == true,
@@ -8480,7 +8491,7 @@ class PlayerActivity :
       identifier = notificationIdentifier,
     )
     // Mirror playlist state into the service so the notification tap-intent can restore it
-    service.setPlaylistInfo(isAudio = isCurrentPlaybackAudio())
+    service.setPlaylistInfo(isAudio = isAudioBackgroundPlayback())
 
     if (!updateThumbnail || !isReady || thumbnailKey.isBlank()) return
     if (thumbnailKey == lastBackgroundThumbnailKey || thumbnailKey == pendingBackgroundThumbnailKey) return
