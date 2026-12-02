@@ -421,6 +421,15 @@ private object AudioPresentationMetadataCache {
                     ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
                     ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_AUTHOR)
                     ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
+                } ?: if (!isNetworkStream &&
+                  app.gyrolet.mpvrx.ui.browser.music.MatroskaAudioTagReader
+                    .isMatroska(cleanPath ?: pathOrUri)
+                ) {
+                  app.gyrolet.mpvrx.ui.browser.music.MatroskaAudioTagReader
+                    .read(context, Uri.parse(pathOrUri), cleanPath ?: pathOrUri)
+                    ?.artist
+                } else {
+                  null
                 },
               motionArtwork = EmbeddedMotionArtwork.animatedBytes(pictureBytes),
               folderMotionArtworkUri = folderMotion,

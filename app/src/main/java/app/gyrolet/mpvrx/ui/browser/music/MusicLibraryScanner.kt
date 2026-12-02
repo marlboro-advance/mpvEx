@@ -29,23 +29,34 @@ import java.util.concurrent.ConcurrentHashMap
 object MusicLibraryScanner {
   private const val TAG = "MusicLibraryScanner"
   private val ALBUM_ART_BASE_URI = Uri.parse("content://media/external/audio/albumart")
-  private const val ALBUM_TAG_CACHE_FILE = "music_album_tags.bin"
-  private const val ALBUM_TAG_CACHE_VERSION = 1
-  private const val ALBUM_TAG_SAVE_INTERVAL = 64
-  private const val ALBUM_TAG_MAX_STORED_LENGTH = 4096
+  private const val TAG_CACHE_FILE = "music_audio_tags_v2.bin"
+  private const val TAG_CACHE_VERSION = 2
+  private const val TAG_SAVE_INTERVAL = 64
+  private const val TAG_MAX_STORED_LENGTH = 4096
 
-  // Album tags read from the files themselves. The cache used to live only in memory, so every cold
-  // start re-opened each untagged song with MediaMetadataRetriever while the user was scrolling.
-  // Keys include the file size and modification time, so an edited file is read again.
-  private val albumTagCache = ConcurrentHashMap<String, String>()
-  private val albumTagCacheLock = Any()
+  // File tags read directly when MediaStore omits artist/album (such as .mka) or matches the
+  // parent folder name. Keys include file size and mtime so edited files are re-read.
+  private val fileTagCache = ConcurrentHashMap<String, CachedFileTags>()
+  private val fileTagCacheLock = Any()
 
-  @Volatile private var albumTagCacheLoaded = false
+  @Volatile private var fileTagCacheLoaded = false
 
-  private data class PendingAlbumTag(
+  private data class CachedFileTags(
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val trackNumber: Int = 0,
+    val year: Int = 0,
+  )
+
+  private data class PendingFileTags(
     val songIndex: Int,
+    val indexedTitle: String?,
+    val indexedArtist: String?,
     val indexedAlbum: String?,
     val mediaStoreAlbumId: Long,
+    val isMatroska: Boolean,
+    val needsAlbumVerification: Boolean,
   )
 
   suspend fun scanSongs(
@@ -54,9 +65,9 @@ object MusicLibraryScanner {
   ): List<MusicSong> =
     withContext(Dispatchers.IO) {
       val songs = mutableListOf<MusicSong>()
-      val pendingAlbumTags = mutableListOf<PendingAlbumTag>()
-      ensureAlbumTagCacheLoaded(context)
-      val usedAlbumTagKeys = HashSet<String>()
+      val pendingFileTags = mutableListOf<PendingFileTags>()
+      ensureFileTagCacheLoaded(context)
+      val usedTagKeys = HashSet<String>()
       var libraryQueryCompleted = false
       val projection =
         arrayOf(
@@ -143,34 +154,56 @@ object MusicLibraryScanner {
                 continue
               }
 
-              val title =
-                cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: (file?.nameWithoutExtension ?: id.toString())
-              val artist =
-                cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
+              val indexedTitle = cursor.getString(titleCol)?.trim()?.takeIf { it.isNotBlank() }
+              val baseTitle = indexedTitle ?: (file?.nameWithoutExtension ?: id.toString())
+              val indexedArtist =
+                cursor.getString(artistCol)?.trim()?.takeIf { it.isNotBlank() && it != "<unknown>" }
               val indexedAlbum = cursor.getString(albumCol)?.trim()?.takeIf { it.isNotBlank() && it != "<unknown>" }
+              val mimeType = mimeTypeCol.takeIf { it >= 0 }?.let(cursor::getString)
+              val isMatroska = MatroskaAudioTagReader.isMatroska(effectivePath, mimeType)
               val folderName =
                 file?.parentFile?.name ?: relativePathCol.takeIf { it >= 0 }?.let { column ->
                   cursor.getString(column)?.let { File(it).name }
                 }
               val needsAlbumVerification =
                 indexedAlbum == null || folderName == null || indexedAlbum.equals(folderName, ignoreCase = true)
-              val cachedAlbumTag =
-                if (needsAlbumVerification) {
-                  val albumTagKey = albumTagCacheKey(contentUri, indexedAlbum, dateModified, size)
-                  usedAlbumTagKeys.add(albumTagKey)
-                  albumTagCache[albumTagKey]
+              val needsTagProbe =
+                indexedArtist == null || needsAlbumVerification || isMatroska
+              val cachedTags =
+                if (needsTagProbe) {
+                  val tagKey = fileTagCacheKey(contentUri, indexedArtist, indexedAlbum, dateModified, size)
+                  usedTagKeys.add(tagKey)
+                  fileTagCache[tagKey]
                 } else {
                   null
                 }
-              val album = if (needsAlbumVerification) cachedAlbumTag?.takeIf(String::isNotBlank) else indexedAlbum
+              val title =
+                cachedTags?.title?.takeIf { it.isNotBlank() && (isMatroska || indexedTitle == null) }
+                  ?: baseTitle
+              val artist =
+                indexedArtist ?: cachedTags?.artist?.takeIf(String::isNotBlank) ?: "Unknown Artist"
+              val album =
+                if (needsAlbumVerification) cachedTags?.album?.takeIf(String::isNotBlank) else indexedAlbum
               val mediaStoreAlbumId = cursor.getLong(albumIdCol)
               val albumId = if (album?.equals(indexedAlbum, ignoreCase = true) == true) mediaStoreAlbumId else 0L
               val dateAdded = cursor.getLong(dateAddedCol)
-              val track = cursor.getInt(trackCol)
-              val year = cursor.getInt(yearCol)
+              val rawTrack = cursor.getInt(trackCol)
+              val track = if (rawTrack > 0) rawTrack else (cachedTags?.trackNumber ?: 0)
+              val rawYear = cursor.getInt(yearCol)
+              val year = if (rawYear > 0) rawYear else (cachedTags?.year ?: 0)
 
-              if (needsAlbumVerification && cachedAlbumTag == null) {
-                pendingAlbumTags.add(PendingAlbumTag(songs.size, indexedAlbum, mediaStoreAlbumId))
+              if (needsTagProbe && cachedTags == null) {
+                pendingFileTags.add(
+                  PendingFileTags(
+                    songIndex = songs.size,
+                    indexedTitle = indexedTitle,
+                    indexedArtist = indexedArtist,
+                    indexedAlbum = indexedAlbum,
+                    mediaStoreAlbumId = mediaStoreAlbumId,
+                    isMatroska = isMatroska,
+                    needsAlbumVerification = needsAlbumVerification,
+                  ),
+                )
               }
 
               // Keep MediaStore's artwork identity even when we intentionally avoid its album ID for
@@ -196,7 +229,7 @@ object MusicLibraryScanner {
                   size = size,
                   hasAlbumTag = album != null,
                   dateModified = dateModified,
-                  mimeType = mimeTypeCol.takeIf { it >= 0 }?.let(cursor::getString),
+                  mimeType = mimeType,
                 ),
               )
             }
@@ -208,34 +241,51 @@ object MusicLibraryScanner {
         Log.e(TAG, "Error scanning songs from MediaStore", e)
       }
 
-      if (pendingAlbumTags.isNotEmpty()) {
+      if (pendingFileTags.isNotEmpty()) {
         currentCoroutineContext().ensureActive()
         onSongsIndexed?.invoke(songs.toList())
         var probedSinceSave = 0
-        for (pending in pendingAlbumTags) {
+        for (pending in pendingFileTags) {
           currentCoroutineContext().ensureActive()
           val song = songs[pending.songIndex]
           // Opening every untagged file is the heaviest part of a scan; keep it below the UI threads.
-          val album =
+          val resolved =
             runAtLowThreadPriority {
-              resolveAlbumTag(context, song.uri, pending.indexedAlbum, song.dateModified, song.size)
+              resolveFileTags(
+                context = context,
+                song = song,
+                indexedArtist = pending.indexedArtist,
+                indexedAlbum = pending.indexedAlbum,
+                isMatroska = pending.isMatroska,
+              )
+            }
+          val album =
+            if (pending.needsAlbumVerification) {
+              resolved.album.takeIf(String::isNotBlank)
+            } else {
+              pending.indexedAlbum
             }
           songs[pending.songIndex] =
             song.copy(
+              title =
+                resolved.title.takeIf {
+                  it.isNotBlank() && (pending.isMatroska || pending.indexedTitle == null)
+                } ?: song.title,
+              artist = pending.indexedArtist ?: resolved.artist.takeIf(String::isNotBlank) ?: "Unknown Artist",
               album = album ?: "Unknown Album",
               albumId =
-                if (album?.equals(pending.indexedAlbum, ignoreCase = true) ==
-                  true
-                ) {
+                if (album?.equals(pending.indexedAlbum, ignoreCase = true) == true) {
                   pending.mediaStoreAlbumId
                 } else {
                   0L
                 },
               hasAlbumTag = album != null,
+              trackNumber = if (song.trackNumber > 0) song.trackNumber else resolved.trackNumber,
+              year = if (song.year > 0) song.year else resolved.year,
             )
           // Save progress so an interrupted first scan is not repeated from scratch.
-          if (++probedSinceSave >= ALBUM_TAG_SAVE_INTERVAL) {
-            saveAlbumTagCache(context)
+          if (++probedSinceSave >= TAG_SAVE_INTERVAL) {
+            saveFileTagCache(context)
             probedSinceSave = 0
           }
         }
@@ -244,99 +294,166 @@ object MusicLibraryScanner {
       // Only a complete library listing may prune entries for changed or removed files; a failed
       // query just keeps what was read so far.
       if (libraryQueryCompleted) {
-        val hasStaleEntries = albumTagCache.keys.any { it !in usedAlbumTagKeys }
-        if (pendingAlbumTags.isNotEmpty() || hasStaleEntries) {
-          albumTagCache.keys.retainAll(usedAlbumTagKeys)
-          saveAlbumTagCache(context)
+        val hasStaleEntries = fileTagCache.keys.any { it !in usedTagKeys }
+        if (pendingFileTags.isNotEmpty() || hasStaleEntries) {
+          fileTagCache.keys.retainAll(usedTagKeys)
+          saveFileTagCache(context)
         }
-      } else if (pendingAlbumTags.isNotEmpty()) {
-        saveAlbumTagCache(context)
+      } else if (pendingFileTags.isNotEmpty()) {
+        saveFileTagCache(context)
       }
 
       songs
     }
 
-  private fun ensureAlbumTagCacheLoaded(context: Context) {
-    if (albumTagCacheLoaded) return
-    synchronized(albumTagCacheLock) {
-      if (albumTagCacheLoaded) return
+  private fun ensureFileTagCacheLoaded(context: Context) {
+    if (fileTagCacheLoaded) return
+    synchronized(fileTagCacheLock) {
+      if (fileTagCacheLoaded) return
       runCatching {
-        val file = File(context.applicationContext.noBackupFilesDir, ALBUM_TAG_CACHE_FILE)
+        val file = File(context.applicationContext.noBackupFilesDir, TAG_CACHE_FILE)
         if (file.isFile) {
           DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
-            if (input.readInt() == ALBUM_TAG_CACHE_VERSION) {
+            if (input.readInt() == TAG_CACHE_VERSION) {
               repeat(input.readInt()) {
                 val key = input.readUTF()
+                val title = input.readUTF()
+                val artist = input.readUTF()
                 val album = input.readUTF()
-                albumTagCache.putIfAbsent(key, album)
+                val trackNumber = input.readInt()
+                val year = input.readInt()
+                fileTagCache.putIfAbsent(
+                  key,
+                  CachedFileTags(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    trackNumber = trackNumber,
+                    year = year,
+                  ),
+                )
               }
             }
           }
         }
-      }.onFailure { error -> Log.w(TAG, "Ignoring unreadable album tag cache", error) }
-      albumTagCacheLoaded = true
+      }.onFailure { error -> Log.w(TAG, "Ignoring unreadable audio tag cache", error) }
+      fileTagCacheLoaded = true
     }
   }
 
-  private fun saveAlbumTagCache(context: Context) {
-    synchronized(albumTagCacheLock) {
+  private fun saveFileTagCache(context: Context) {
+    synchronized(fileTagCacheLock) {
       runCatching {
         val entries =
-          albumTagCache.entries
+          fileTagCache.entries
             .map { it.key to it.value }
-            .filter { (key, album) ->
-              key.length <= ALBUM_TAG_MAX_STORED_LENGTH &&
-                album.length <= ALBUM_TAG_MAX_STORED_LENGTH
+            .filter { (key, tags) ->
+              key.length <= TAG_MAX_STORED_LENGTH &&
+                tags.title.length <= TAG_MAX_STORED_LENGTH &&
+                tags.artist.length <= TAG_MAX_STORED_LENGTH &&
+                tags.album.length <= TAG_MAX_STORED_LENGTH
             }
         val directory = context.applicationContext.noBackupFilesDir
-        val target = File(directory, ALBUM_TAG_CACHE_FILE)
-        val temporary = File(directory, "$ALBUM_TAG_CACHE_FILE.tmp")
+        val target = File(directory, TAG_CACHE_FILE)
+        val temporary = File(directory, "$TAG_CACHE_FILE.tmp")
         DataOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { output ->
-          output.writeInt(ALBUM_TAG_CACHE_VERSION)
+          output.writeInt(TAG_CACHE_VERSION)
           output.writeInt(entries.size)
-          entries.forEach { (key, album) ->
+          entries.forEach { (key, tags) ->
             output.writeUTF(key)
-            output.writeUTF(album)
+            output.writeUTF(tags.title)
+            output.writeUTF(tags.artist)
+            output.writeUTF(tags.album)
+            output.writeInt(tags.trackNumber)
+            output.writeInt(tags.year)
           }
         }
         if (!temporary.renameTo(target)) {
           target.delete()
           check(temporary.renameTo(target)) { "Could not replace $target" }
         }
-      }.onFailure { error -> Log.w(TAG, "Could not persist album tag cache", error) }
+      }.onFailure { error -> Log.w(TAG, "Could not persist audio tag cache", error) }
     }
   }
 
-  private fun albumTagCacheKey(
+  private fun fileTagCacheKey(
     uri: Uri,
+    indexedArtist: String?,
     indexedAlbum: String?,
     dateModified: Long,
     size: Long,
-  ): String = "$uri:$dateModified:$size:${indexedAlbum.orEmpty()}"
+  ): String = "$uri:$dateModified:$size:${indexedArtist.orEmpty()}:${indexedAlbum.orEmpty()}"
 
-  private fun resolveAlbumTag(
+  private fun resolveFileTags(
     context: Context,
-    uri: Uri,
+    song: MusicSong,
+    indexedArtist: String?,
     indexedAlbum: String?,
-    dateModified: Long,
-    size: Long,
-  ): String? {
-    val cacheKey = albumTagCacheKey(uri, indexedAlbum, dateModified, size)
-    albumTagCache[cacheKey]?.let { return it.takeIf(String::isNotBlank) }
+    isMatroska: Boolean,
+  ): CachedFileTags {
+    val cacheKey = fileTagCacheKey(song.uri, indexedArtist, indexedAlbum, song.dateModified, song.size)
+    fileTagCache[cacheKey]?.let { return it }
+
+    if (isMatroska) {
+      val mkvTags = MatroskaAudioTagReader.read(context, song.uri, song.path, song.mimeType)
+      if (mkvTags != null) {
+        val cached =
+          CachedFileTags(
+            title = mkvTags.title.orEmpty(),
+            artist = mkvTags.artist.orEmpty(),
+            album = mkvTags.album.orEmpty(),
+            trackNumber = mkvTags.trackNumber,
+            year = mkvTags.year,
+          )
+        fileTagCache[cacheKey] = cached
+        return cached
+      }
+    }
+
     val retriever = MediaMetadataRetriever()
     return try {
-      retriever.setDataSource(context, uri)
-      val album =
+      retriever.setDataSource(context, song.uri)
+      fun clean(key: Int): String? =
         retriever
-          .extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+          .extractMetadata(key)
           ?.trim()
           ?.takeIf { it.isNotBlank() && it != "<unknown>" }
-      albumTagCache.put(cacheKey, album.orEmpty())
-      album
+      val title = clean(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty()
+      val artist =
+        (
+          clean(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            ?: clean(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+            ?: clean(MediaMetadataRetriever.METADATA_KEY_AUTHOR)
+            ?: clean(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
+        ).orEmpty()
+      val album = clean(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty()
+      val trackNumber =
+        clean(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+          ?.substringBefore('/')
+          ?.trim()
+          ?.toIntOrNull()
+          ?.coerceAtLeast(0)
+          ?: 0
+      val year =
+        clean(MediaMetadataRetriever.METADATA_KEY_YEAR)
+          ?.take(4)
+          ?.toIntOrNull()
+          ?.takeIf { it in 1000..2999 }
+          ?: 0
+      val cached =
+        CachedFileTags(
+          title = title,
+          artist = artist,
+          album = album,
+          trackNumber = trackNumber,
+          year = year,
+        )
+      fileTagCache[cacheKey] = cached
+      cached
     } catch (error: CancellationException) {
       throw error
     } catch (_: Exception) {
-      null
+      CachedFileTags()
     } finally {
       retriever.release()
     }
