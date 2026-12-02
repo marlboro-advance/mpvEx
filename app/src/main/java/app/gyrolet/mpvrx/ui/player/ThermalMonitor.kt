@@ -12,6 +12,7 @@ package app.gyrolet.mpvrx.ui.player
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import app.gyrolet.mpvrx.utils.logging.Log
 
 /**
@@ -34,6 +35,12 @@ object ThermalMonitor {
    * 10 s is a reasonable balance between responsiveness and API cost.
    */
   private const val FORECAST_SECONDS = 10
+  private const val MIN_SAMPLE_INTERVAL_MS = 2_000L
+  private const val STALE_CACHE_TIMEOUT_MS = 15_000L
+
+  @Volatile private var lastSampleAtMs = 0L
+
+  @Volatile private var lastHeadroom = 1.0f
 
   /**
    * Returns the device's current thermal headroom as a value in **[0f, 1f]**.
@@ -41,14 +48,29 @@ object ThermalMonitor {
    * - **1.0** – device is cool; full quality is safe.
    * - **0.0** – device is at its thermal limit; quality should be at minimum.
    *
-   * Falls back to **1.0f** (no restriction) on devices below API 30, or when
-   * the API call fails for any reason (e.g. no thermal sensor support).
+   * [PowerManager.getThermalHeadroom] reports how much of the severe-throttling
+   * thermal envelope is currently in use (`0.0` = cool, `1.0` = severe throttling,
+   * `NaN` = unsupported or rate-limited), so this method converts it to remaining
+   * margin and falls back to **1.0f** when unavailable.
    */
   fun getHeadroom(context: Context): Float {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 1.0f
+    val now = SystemClock.elapsedRealtime()
+    val cachedAt = lastSampleAtMs
+    if (cachedAt > 0L && now - cachedAt in 0L until MIN_SAMPLE_INTERVAL_MS) {
+      return lastHeadroom
+    }
     return try {
       val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-      pm.getThermalHeadroom(FORECAST_SECONDS).coerceIn(0f, 1f)
+      val usedEnvelope = pm.getThermalHeadroom(FORECAST_SECONDS)
+      if (usedEnvelope.isNaN()) {
+        if (cachedAt > 0L && now - cachedAt in 0L..STALE_CACHE_TIMEOUT_MS) lastHeadroom else 1.0f
+      } else {
+        val remaining = (1.0f - usedEnvelope).coerceIn(0f, 1f)
+        lastHeadroom = remaining
+        lastSampleAtMs = now
+        remaining
+      }
     } catch (e: Exception) {
       Log.w(TAG, "Thermal headroom unavailable: ${e.message}")
       1.0f
@@ -90,5 +112,5 @@ object ThermalMonitor {
    * Anime4K requires significant GPU shader compute (especially in HQ/UHQ
    * modes) and is one of the largest contributors to thermal load.
    */
-  fun shouldThrottleAnime4K(headroom: Float): Boolean = headroom < 0.40f
+  fun shouldThrottleAnime4K(headroom: Float): Boolean = !headroom.isNaN() && headroom < 0.20f
 }
