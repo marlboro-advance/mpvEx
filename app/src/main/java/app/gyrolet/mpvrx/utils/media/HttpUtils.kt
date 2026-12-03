@@ -418,6 +418,16 @@ object HttpUtils {
   internal fun isDirectRadioUrl(uri: Uri?): Boolean =
     uri != null && isDirectRadioMount(uri.scheme, uri.host, uri.encodedPath)
 
+  /**
+   * SHOUTcast v1 mounts ("/;", "/;stream/1", "/;stream.mp3", ...) answer with the non-HTTP status
+   * line "ICY 200 OK", which FFmpeg 9 rejects as malformed, so libmpv can never open them directly.
+   * Plain-http mounts are played through IcyCompatibilityProxy, which presents that line as HTTP/1.0.
+   */
+  internal fun requiresIcyRelay(uri: Uri?): Boolean {
+    if (uri == null || !uri.scheme.equals("http", ignoreCase = true) || uri.host.isNullOrBlank()) return false
+    return uri.encodedPath.orEmpty().startsWith("/;") || isDirectRadioUrl(uri)
+  }
+
   internal fun isDirectRadioMount(
     scheme: String?,
     host: String?,

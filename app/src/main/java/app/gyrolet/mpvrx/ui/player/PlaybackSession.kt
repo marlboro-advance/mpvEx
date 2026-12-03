@@ -20,6 +20,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import app.gyrolet.mpvrx.BuildConfig
 import app.gyrolet.mpvrx.R
+import app.gyrolet.mpvrx.data.network.proxy.IcyCompatibilityProxy
 import app.gyrolet.mpvrx.data.network.proxy.NetworkStreamingProxy
 import app.gyrolet.mpvrx.data.network.proxy.XtreamStreamingProxy
 import app.gyrolet.mpvrx.domain.network.NetworkPlaybackUri
@@ -364,6 +365,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private data class NetworkStreamRegistration(
     val proxy: NetworkStreamingProxy? = null,
     val xtreamProxy: XtreamStreamingProxy? = null,
+    val icyProxy: IcyCompatibilityProxy? = null,
     val streamId: String,
     val archiveDescriptor: android.os.ParcelFileDescriptor? = null,
   )
@@ -3974,6 +3976,15 @@ object PlaybackSession : MPVLib.EventObserver {
       return ResolvedPlayable(uri, NetworkStreamRegistration(proxy = proxy, streamId = streamId))
     }
 
+    // FFmpeg 9 refuses SHOUTcast v1's "ICY 200 OK" status line, so such radio mounts are played
+    // through a loopback relay that presents it as HTTP/1.0. mpv's headers still reach the origin.
+    if (HttpUtils.requiresIcyRelay(Uri.parse(item.playableUri))) {
+      val streamId = "icy-${streamSequence.incrementAndGet()}"
+      IcyCompatibilityProxy.register(streamId, item.playableUri)?.let { uri ->
+        return ResolvedPlayable(uri, NetworkStreamRegistration(icyProxy = IcyCompatibilityProxy, streamId = streamId))
+      }
+    }
+
     // fd:// descriptors are single-use: mpv consumes and closes them on their first load. Replays
     // of queue items or persisted sessions must re-open a fresh descriptor from the content URI.
     if (item.playableUri.startsWith("fd://") && item.originalUri.startsWith("content://")) {
@@ -4006,6 +4017,7 @@ object PlaybackSession : MPVLib.EventObserver {
       registration.archiveDescriptor?.close()
       registration.proxy?.unregisterStream(registration.streamId)
       registration.xtreamProxy?.unregisterStream(registration.streamId)
+      registration.icyProxy?.unregister(registration.streamId)
     }.onFailure { error -> Log.w(TAG, "Failed to release network stream", error) }
   }
 
