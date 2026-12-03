@@ -26,6 +26,10 @@ object HttpUtils {
   private val fastCastProxyMount = Regex("/proxy/[a-z0-9]+/?")
   private const val FASTCAST_HOST_SUFFIX = ".fastcast4u.com"
 
+  // SHOUTcast answers any User-Agent containing "Mozilla" with its HTML status page instead of
+  // audio, so radio mounts identify with mpv's own default rather than a browser UA.
+  internal const val DIRECT_RADIO_USER_AGENT = "libmpv"
+
   // The native ytdl_hook matches the lowercased URL after the scheme, not just the path.
   internal val directRadioHookExclusions =
     listOf(

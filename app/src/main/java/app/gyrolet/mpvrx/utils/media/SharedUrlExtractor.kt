@@ -24,6 +24,8 @@ object SharedUrlExtractor {
 
   private fun trimSharePunctuation(rawUrl: String): String {
     var url = rawUrl.trimEnd(*simpleTrailingPunctuation)
+    // SHOUTcast's "/;" suffix selects the audio stream instead of the HTML status page.
+    if (url.endsWith('/') && rawUrl.startsWith("$url;")) url += ';'
     url = trimUnmatchedClosingDelimiter(url, '(', ')')
     url = trimUnmatchedClosingDelimiter(url, '[', ']')
     return trimUnmatchedClosingDelimiter(url, '{', '}')

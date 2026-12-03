@@ -630,16 +630,19 @@ object PlaybackSession : MPVLib.EventObserver {
     vararg sources: Map<String, String>,
   ): Map<String, String> =
     nativeLock.withLock {
+      val uri = Uri.parse(playableUri)
+      // Radio mounts bypass yt-dlp, so its browser UA (the sideload default) must not reach them.
+      val userAgent = if (HttpUtils.isDirectRadioUrl(uri)) HttpUtils.DIRECT_RADIO_USER_AGENT else defaultUserAgent
       val headers =
         PlaybackHttpHeaders.withDefault(
           PlaybackHttpHeaders.merge(defaultRequestHeaders, *sources),
           "User-Agent",
-          defaultUserAgent,
+          userAgent,
         )
       if (playableUri.startsWith("http://", ignoreCase = true) ||
         playableUri.startsWith("https://", ignoreCase = true)
       ) {
-        PlaybackHttpHeaders.withDefault(headers, "Referer", HttpUtils.extractRefererDomain(Uri.parse(playableUri)))
+        PlaybackHttpHeaders.withDefault(headers, "Referer", HttpUtils.extractRefererDomain(uri))
       } else {
         headers
       }
