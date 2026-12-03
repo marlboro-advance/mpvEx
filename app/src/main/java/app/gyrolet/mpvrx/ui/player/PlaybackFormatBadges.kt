@@ -58,7 +58,6 @@ internal fun observePlaybackFormatBadges(): Flow<List<PlaybackFormatBadge>> =
             PlaybackSession.propString["file-format"].map { Unit },
             PlaybackSession.propString["vid"].map { Unit },
             PlaybackSession.propString["aid"].map { Unit },
-            PlaybackSession.propString["sid"].map { Unit },
             PlaybackSession.propInt["video-params/w"].map { Unit },
             PlaybackSession.propInt["video-params/h"].map { Unit },
             PlaybackSession.propString["video-params/gamma"].map { Unit },
@@ -134,7 +133,6 @@ private fun readPlaybackFormatBadges(
   val videoParams = media.node("video-params")?.asMap().orEmpty()
   val decodedVideo = media.node("video-dec-params")?.asMap() ?: videoParams
   val decodedAudio = media.node("audio-params")?.asMap().orEmpty()
-  val subtitle = media.node("current-tracks/sub")?.asMap().orEmpty()
   val dimensions =
     decodedVideo.dimensions("w", "h")
       ?: video.dimensions("demux-w", "demux-h")
@@ -161,7 +159,7 @@ private fun readPlaybackFormatBadges(
           item.originalUri.substringAfterLast('/'),
         )
       // Video badges first (source/container, resolution, codec, HDR/IMAX, bit depth, 3D),
-      // then Audio badges (format, channels, bit depth, AD), then Subtitles.
+      // then Audio badges (format, channels, bit depth, AD). Subtitles get no player badge.
       source?.let(::add)
       dimensions?.let { (width, height) -> add(resolutionBadge(width, height)) }
       videoCodecBadge(video.text("codec"))?.let(::add)
@@ -191,9 +189,6 @@ private fun readPlaybackFormatBadges(
         )?.sourceBitDepth?.let { add(bitDepthBadge(it)) }
         if (audio.flag("visual-impaired")) add(PlaybackFormatBadge("AD", "symbols/ad.svg"))
       }
-      val subtitleCodec = subtitle.text("codec")
-      subtitleFormatBadge(subtitleCodec, subtitle.text("codec-desc"), subtitle.text("external-filename"))?.let(::add)
-      subtitleBadge(subtitleCodec, subtitle.flag("hearing-impaired"), subtitle.text("title"))?.let(::add)
     }.distinctBy(PlaybackFormatBadge::label)
   return PlaybackBadgeSnapshot(badges, videoTrackId.takeIf { rangeBadges.any { it.label == HDR10_PLUS_LABEL } })
 }

@@ -60,7 +60,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -72,9 +71,6 @@ import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.ui.icons.AppIcon
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
-import app.gyrolet.mpvrx.ui.player.PlaybackFormatBadge
-import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
-import app.gyrolet.mpvrx.ui.player.mimeTypeFormatBadge
 import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
@@ -1057,20 +1053,7 @@ private fun KeyCodecStatusCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        val codecLogo = remember(status.mimeType) { mimeTypeFormatBadge(status.mimeType) }
-        val isDarkCard = cardBg.luminance() < 0.45f
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          if (codecLogo?.asset != null) {
-            FormatBadge(
-              badge = codecLogo,
-              logoHeight = 18.dp,
-              foreground = MaterialTheme.colorScheme.onSurface,
-              darkBackground = isDarkCard,
-            )
-          }
+        Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text = status.formatName,
             style = MaterialTheme.typography.titleMedium,
@@ -1078,18 +1061,21 @@ private fun KeyCodecStatusCard(
             color = MaterialTheme.colorScheme.onSurface,
           )
           if (status.isHdrSupported) {
-            FormatBadge(
-              badge =
-                PlaybackFormatBadge(
-                  "HDR",
-                  "symbols/hdr.svg",
-                  lightTintArgb = 0xFF9B6510,
-                  darkTintArgb = 0xFFFFC56B,
-                ),
-              logoHeight = 15.dp,
-              foreground = MaterialTheme.colorScheme.onSecondaryContainer,
-              darkBackground = isDarkCard,
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+              modifier =
+                Modifier
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(MaterialTheme.colorScheme.secondaryContainer)
+                  .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+              Text(
+                text = stringResource(R.string.pref_codecs_hdr_tag),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+            }
           }
         }
 
@@ -1189,21 +1175,10 @@ private fun CodecDetailCard(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          val codecLogo = remember(codec.mimeType) { mimeTypeFormatBadge(codec.mimeType) }
-          val isDarkCard = MaterialTheme.colorScheme.surfaceContainerLow.luminance() < 0.45f
           FlowRow(
             verticalArrangement = Arrangement.Center,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            if (codecLogo?.asset != null) {
-              FormatBadge(
-                badge = codecLogo,
-                logoHeight = 16.dp,
-                foreground = MaterialTheme.colorScheme.onSurface,
-                darkBackground = isDarkCard,
-                modifier = Modifier.align(Alignment.CenterVertically),
-              )
-            }
             Text(
               text = codec.formatName,
               style = MaterialTheme.typography.titleMedium,
