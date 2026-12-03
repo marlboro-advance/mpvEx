@@ -11,6 +11,8 @@ package app.gyrolet.mpvrx.ui.cast
 
 data class CastSessionState(
   val isConnected: Boolean = false,
+  /** Cast is starting a session, or resuming one after Android recreated the app. */
+  val isConnecting: Boolean = false,
   val deviceName: String? = null,
   val isPlaying: Boolean = false,
   val isPaused: Boolean = false,

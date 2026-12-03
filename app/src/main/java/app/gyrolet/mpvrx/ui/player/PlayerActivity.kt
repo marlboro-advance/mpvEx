@@ -1876,9 +1876,8 @@ class PlayerActivity :
   }
 
   private fun setupCastPlayback() {
-    // Use WeakReferences for all ViewModel-capturing lambdas to prevent
-    // CastPlaybackController.instance (static) from keeping PlayerViewModel alive
-    // after onCleared() — fixes a 21.5 kB retained chain.
+    // The Cast framework holds the session listener until release(); weak references keep a
+    // late callback from pinning PlayerViewModel after onCleared().
     val vmRef = java.lang.ref.WeakReference(viewModel)
     castPlaybackController =
       CastPlaybackController(

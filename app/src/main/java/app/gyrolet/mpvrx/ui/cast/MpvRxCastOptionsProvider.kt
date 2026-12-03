@@ -22,13 +22,13 @@ class MpvRxCastOptionsProvider : OptionsProvider {
     val notificationOptions =
       NotificationOptions
         .Builder()
-        .setTargetActivityClassName(CastRemoteControllerActivity::class.java.name)
+        .setTargetActivityClassName(CastNotificationActivity::class.java.name)
         .build()
     val mediaOptions =
       CastMediaOptions
         .Builder()
         .setNotificationOptions(notificationOptions)
-        .setExpandedControllerActivityClassName(CastRemoteControllerActivity::class.java.name)
+        .setExpandedControllerActivityClassName(CastNotificationActivity::class.java.name)
         .build()
 
     return CastOptions

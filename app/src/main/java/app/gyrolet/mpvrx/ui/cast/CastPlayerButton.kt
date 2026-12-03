@@ -44,19 +44,15 @@ fun CastPlayerButton(
     androidx.compose.ui.res
       .stringResource(app.gyrolet.mpvrx.R.string.ui_cast)
   var routeButton by remember { mutableStateOf<MediaRouteButton?>(null) }
-  val castState =
-    CastPlaybackController.instance
-      ?.castState
-      ?.collectAsState()
-      ?.value
+  val castState by CastRemote.state.collectAsState()
   Box(modifier = Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
     AdaptiveControlsButton(
       onClick = { routeButton?.performClick() },
       modifier = Modifier.size(buttonSize),
       icon = PlayerButton.CAST.icon,
       title = castContentDescription,
-      color = if (castState?.isConnected == true) MaterialTheme.colorScheme.primary else contentColor,
-      active = castState?.isConnected,
+      color = if (castState.isConnected) MaterialTheme.colorScheme.primary else contentColor,
+      active = castState.isConnected,
       buttonSize = buttonSize,
       borderless = borderless,
     )
