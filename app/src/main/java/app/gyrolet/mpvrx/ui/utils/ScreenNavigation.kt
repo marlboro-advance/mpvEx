@@ -33,6 +33,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -111,6 +113,9 @@ internal fun ScreenNavDisplay(
   val view = LocalView.current
   val backGesture = remember { BackGestureMemory() }
   val backPreview = remember { BackPreviewState() }
+  val hostBounds = remember { WindowBounds() }
+  val pushedEntries = remember { PushedEntries() }
+  pushedEntries.observe(backStack.toList())
   val wallpaperActive = LocalAppWallpaperActive.current
   val wallpaperSeeThrough = wallpaperActive && !opaqueBackground
   // Peek shows both pages, so give them the same wallpaper backing instead of fading through.
@@ -164,7 +169,11 @@ internal fun ScreenNavDisplay(
 
   NavDisplay(
     backStack = backStack,
-    modifier = modifier.clipToBounds().background(backgroundColor),
+    modifier =
+      modifier
+        .clipToBounds()
+        .background(backgroundColor)
+        .onGloballyPositioned { hostBounds.rect = it.boundsInWindow() },
     onBack = {
       // Navigation entries remain composed behind the music sheet. If their dispatcher wins,
       // collapse the overlay without popping a folder or leaving the selected music tab.
@@ -269,6 +278,15 @@ internal fun ScreenNavDisplay(
           animationSpec = tween(if (liftsOff) 90 else 240),
           label = "backCard",
         )
+        // Peek moves one page over or off another: the pushed page, or the one Back takes away. It
+        // wears the display's corners while it moves; the page it uncovers stays put underneath.
+        val peekMotion = !reduceMotion && (style == BackAnimationStyle.Peek || (slidesPages && route == opaqueFrom))
+        val pushedIn =
+          route in pushedEntries.added &&
+            route == backStack.lastOrNull() &&
+            enterExit.targetState == EnterExitState.Visible &&
+            enterExit.currentState != EnterExitState.Visible
+        val peekMoving by rememberUpdatedState(peekMotion && !liftsOff && (leaving || pushedIn))
         CompositionLocalProvider(
           LocalCurrentScreen provides route,
           LocalNavigationBarHeight provides if (insetByHost) 0.dp else inheritedClearance,
@@ -278,6 +296,8 @@ internal fun ScreenNavDisplay(
               .fillMaxSize()
               .backNavigationCard(
                 view = view,
+                host = hostBounds,
+                peek = { peekMoving },
                 fraction = { cardFraction },
                 fallbackRadiusPx = cardRadiusPx,
                 elevationPx = cardElevationPx,

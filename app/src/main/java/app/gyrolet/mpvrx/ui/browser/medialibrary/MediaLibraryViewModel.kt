@@ -57,6 +57,8 @@ import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
+private const val ENRICHMENT_BATCH = 16
+
 class MediaLibraryViewModel(
   application: Application,
 ) : BaseBrowserViewModel(application),
@@ -247,44 +249,41 @@ class MediaLibraryViewModel(
             deferFileMetadata = true,
           )
 
-        // Only a duration threshold needs cached metadata before rows can be published.
-        val scanOptions = MediaFileRepository.currentScanOptions(includeAudioOverride = true)
-        val needsCachedDuration =
-          scanOptions.minimumVideoDurationSeconds > 0 || scanOptions.minimumAudioDurationSeconds > 0
-        val videoList =
-          if (needsCachedDuration) {
-            MetadataRetrieval.restoreCachedMetadata(scannedVideos, metadataCache, includeLocalFiles = true)
+        // The listing carries no probed metadata. Publishing it bare replaced the saved list's
+        // durations, chips and watched marks for seconds on every launch, so restore what is known
+        // for each unchanged file first; only files never probed wait for the background pass.
+        val known = MetadataRetrieval.restoreKnownMetadata(scannedVideos, metadataCache, shown = _videos.value)
+        val pending =
+          if (needsMetadata) {
+            MetadataRetrieval.pendingMetadata(known.videos, browserPreferences, known.probedPaths, needsDuration)
           } else {
-            scannedVideos
+            emptyList()
           }
-        publishVideos(videoList, scanCacheKey, observedGeneration, metadataEnriched = false)
+        publishVideos(
+          known.videos,
+          scanCacheKey,
+          observedGeneration,
+          metadataEnriched = needsMetadata && pending.isEmpty(),
+        )
 
-        if (needsMetadata || !needsCachedDuration) {
-          // Metadata must never hold the refresh queue. The next listing cancels this work.
+        if (pending.isNotEmpty()) {
+          // Metadata must never hold the refresh queue. The next listing cancels this work and
+          // restores whatever it has already probed.
           enrichmentJob =
             viewModelScope.launch(Dispatchers.IO) {
               try {
-                val cached =
-                  if (needsCachedDuration) {
-                    videoList
-                  } else {
-                    MetadataRetrieval.restoreCachedMetadata(videoList, metadataCache, includeLocalFiles = true)
-                  }
-                val enriched =
-                  if (needsMetadata) {
+                for (batch in pending.chunked(ENRICHMENT_BATCH)) {
+                  showProbedMetadata(
                     MetadataRetrieval.enrichVideosIfNeeded(
                       context = getApplication(),
-                      videos = cached,
+                      videos = batch,
                       browserPreferences = browserPreferences,
                       metadataCache = metadataCache,
                       needsDuration = needsDuration,
-                    )
-                  } else {
-                    cached
-                  }
-                if (needsMetadata || enriched != videoList) {
-                  publishVideos(enriched, scanCacheKey, observedGeneration, metadataEnriched = needsMetadata)
+                    ),
+                  )
                 }
+                publishVideos(_videos.value, scanCacheKey, observedGeneration, metadataEnriched = true)
               } catch (cancelled: CancellationException) {
                 throw cancelled
               } catch (error: Exception) {
@@ -346,6 +345,27 @@ class MediaLibraryViewModel(
     MediaStoreGenerationGuard.remember(getApplication(), observedGeneration)
     loadPlaybackInfo(eligible)
     _isLoading.value = false
+  }
+
+  /** Shows each probed batch as it finishes instead of after the whole library. */
+  private suspend fun showProbedMetadata(probed: List<Video>) {
+    currentCoroutineContext().ensureActive()
+    val byPath = probed.associateBy { it.path }
+    val scanOptions = MediaFileRepository.currentScanOptions(includeAudioOverride = true)
+    val current = _videos.value
+    val updated =
+      current.mapNotNull { video ->
+        val found = byPath[video.path]?.takeIf { it.size == video.size && it.dateModified == video.dateModified }
+        when {
+          found == null -> video
+          // The listing could not apply a minimum duration to a file it had no duration for.
+          scanOptions.includesMedia(found.size, found.duration, found.isAudio) -> found
+          else -> null
+        }
+      }
+    if (updated == current) return
+    _videos.value = updated
+    loadPlaybackInfo(updated)
   }
 
   override suspend fun deleteVideos(videos: List<Video>): Pair<Int, Int> {

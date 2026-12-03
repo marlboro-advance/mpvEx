@@ -51,11 +51,17 @@ object MetadataRetrieval {
   fun isFolderMetadataNeeded(browserPreferences: BrowserPreferences): Boolean =
     browserPreferences.showTotalDurationChip.get()
 
+  /**
+   * [probed]: the persistent cache already holds a complete probe of this file version, so probing
+   * again would only read the same values, except for the video codec, which is not persisted.
+   */
   fun needsVideoMetadata(
     video: Video,
     preferences: BrowserPreferences,
+    probed: Boolean = false,
   ): Boolean {
     if (ZipArchiveMedia.isPlaybackUri(video.uri.toString())) return false
+    if (probed) return preferences.showCodecSupportIndicator.get() && !video.isAudio && video.videoCodec.isBlank()
     return (preferences.showDurationField.get() && video.duration <= 0L) ||
       (
         !video.isAudio &&
@@ -102,6 +108,62 @@ object MetadataRetrieval {
     return videos.map { video -> cached[video.path]?.let { withMetadata(video, it) } ?: video }
   }
 
+  /** A fresh listing carrying the metadata already known for its files. */
+  class KnownMetadata(
+    val videos: List<Video>,
+    /** Rows with a complete cached probe; see [needsVideoMetadata]. */
+    val probedPaths: Set<String>,
+  )
+
+  /**
+   * Gives a fresh listing everything already known about the same file version (path, size and
+   * modification date): the rows on screen ([shown]), then the persistent cache, which wins. This is
+   * one batched cache read without opening any file, so it runs before rows are published: a rescan
+   * must never blank durations, chips or watched marks while the files that were never probed catch up.
+   */
+  suspend fun restoreKnownMetadata(
+    videos: List<Video>,
+    metadataCache: VideoMetadataCacheRepository,
+    shown: List<Video> = emptyList(),
+  ): KnownMetadata {
+    if (videos.isEmpty()) return KnownMetadata(videos, emptySet())
+    val cached = metadataCache.getCachedListingMetadata(videos, includeLocalFiles = true)
+    val shownByPath = shown.filter { it.duration > 0L }.associateBy { it.path }
+    val restored =
+      videos.map { video ->
+        val previous =
+          shownByPath[video.path]?.takeIf { it.size == video.size && it.dateModified == video.dateModified }
+        val known = previous?.let { withMetadata(video, it.knownMetadata()) } ?: video
+        cached[video.path]?.let { withMetadata(known, it) } ?: known
+      }
+    return KnownMetadata(restored, cached.keys)
+  }
+
+  private fun Video.knownMetadata() =
+    MediaInfoOps.VideoMetadata(
+      sizeBytes = size,
+      durationMs = duration,
+      width = width,
+      height = height,
+      fps = fps,
+      hasEmbeddedSubtitles = hasEmbeddedSubtitles,
+      subtitleCodec = subtitleCodec,
+      videoCodec = videoCodec,
+      videoCodecMimeType = videoCodecMimeType,
+    )
+
+  /** The rows a probe can still add something to. */
+  fun pendingMetadata(
+    videos: List<Video>,
+    preferences: BrowserPreferences,
+    probedPaths: Set<String> = emptySet(),
+    needsDuration: Boolean = false,
+  ): List<Video> =
+    videos.filter { video ->
+      needsVideoMetadata(video, preferences, probed = video.path in probedPaths) ||
+        (needsDuration && video.duration <= 0L && !ZipArchiveMedia.isPlaybackUri(video.uri.toString()))
+    }
+
   /**
    * Enriches a list of videos with metadata only if needed
    * Processes in batches for better performance
@@ -122,11 +184,7 @@ object MetadataRetrieval {
       // Filter videos that need metadata extraction
       // MediaStore provides width, height, duration but NOT FPS or subtitle info
       // So we need to extract metadata if FPS or subtitle info is missing
-      val videosNeedingMetadata =
-        videos.filter {
-          needsVideoMetadata(it, browserPreferences) ||
-            (needsDuration && it.duration <= 0L && !ZipArchiveMedia.isPlaybackUri(it.uri.toString()))
-        }
+      val videosNeedingMetadata = pendingMetadata(videos, browserPreferences, needsDuration = needsDuration)
 
       if (videosNeedingMetadata.isEmpty()) {
         return@withContext videos

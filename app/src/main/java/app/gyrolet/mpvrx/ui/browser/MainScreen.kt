@@ -102,12 +102,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -154,8 +156,10 @@ import app.gyrolet.mpvrx.ui.tv.tryRequestFocus
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.NavigationPager
 import app.gyrolet.mpvrx.ui.utils.NavigationPredictiveBackHandler
+import app.gyrolet.mpvrx.ui.utils.WindowBounds
 import app.gyrolet.mpvrx.ui.utils.applyTabRevealMotion
 import app.gyrolet.mpvrx.ui.utils.backDirection
+import app.gyrolet.mpvrx.ui.utils.clipToDisplayCorners
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.navigationDurationMillis
 import app.gyrolet.mpvrx.ui.utils.navigationTabAnimationSpec
@@ -356,6 +360,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     var tabNavigationJob by remember { mutableStateOf<Job?>(null) }
     val tabContentAlpha = remember { Animatable(1f) }
     val tabBackPreview = remember { Animatable(0f) }
+    val tabPagerBounds = remember { WindowBounds() }
+    val view = LocalView.current
     var tabBackDirection by remember { mutableIntStateOf(1) }
     var tabJumpDirection by remember { mutableIntStateOf(1) }
     val readingDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
@@ -665,6 +671,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   .fillMaxSize()
                   .padding(tvContentPadding)
                   .clipToBounds()
+                  .onGloballyPositioned { tabPagerBounds.rect = it.boundsInWindow() }
                   .graphicsLayer {
                     alpha = tabContentAlpha.value
                     val backPreview = tabBackPreview.value
@@ -672,6 +679,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                       if (navStyle == BackAnimationStyle.Peek) {
                         if (backPreview > 0f) {
                           applyTabRevealMotion(backPreview, tabBackDirection)
+                          clipToDisplayCorners(view, tabPagerBounds.rect)
                         } else if (alpha < 1f) {
                           applyTabRevealMotion(1f - alpha, tabJumpDirection)
                         }

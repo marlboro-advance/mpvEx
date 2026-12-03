@@ -28,12 +28,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEvent
 import app.gyrolet.mpvrx.ui.player.BackAnimationStyle
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -266,18 +268,92 @@ internal class BackPreviewState {
   var previewed by mutableStateOf<Any?>(null)
 }
 
+/** The entries the latest back stack change added: a pushed page, not one a pop uncovers. */
+internal class PushedEntries {
+  private var stack: List<Any> = emptyList()
+  var added: Set<Any> = emptySet()
+    private set
+
+  fun observe(current: List<Any>) {
+    if (current == stack) return
+    val before = stack.toHashSet()
+    added = current.filterNotTo(hashSetOf()) { it in before }
+    stack = current.toList()
+  }
+}
+
+/** Where a page host sits in its window, in window coordinates; empty until it is placed. */
+internal class WindowBounds {
+  var rect: Rect = Rect.Zero
+}
+
+// Window coordinates of a full-window host and of the display corner can differ by rounding.
+private const val DISPLAY_CORNER_SLOP_PX = 2f
+
+/**
+ * The display's corner radius at [position] when [bounds] (window coordinates) reach that rounded
+ * screen corner; zero otherwise. A pane inside the window keeps square inner corners, as do displays
+ * without rounded corners and Android versions before 12, which do not report them.
+ */
+internal fun displayCornerRadius(
+  view: View,
+  position: Int,
+  bounds: Rect,
+): Float {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || bounds.isEmpty) return 0f
+  val corner = view.rootWindowInsets?.getRoundedCorner(position) ?: return 0f
+  val radius = corner.radius.toFloat()
+  if (radius <= 0f) return 0f
+  val left = position == RoundedCorner.POSITION_TOP_LEFT || position == RoundedCorner.POSITION_BOTTOM_LEFT
+  val top = position == RoundedCorner.POSITION_TOP_LEFT || position == RoundedCorner.POSITION_TOP_RIGHT
+  // The center is in window coordinates; the screen corner lies one radius out along both axes.
+  val cornerX = corner.center.x + if (left) -radius else radius
+  val cornerY = corner.center.y + if (top) -radius else radius
+  val pageX = if (left) bounds.left else bounds.right
+  val pageY = if (top) bounds.top else bounds.bottom
+  val meetsCorner = abs(pageX - cornerX) <= DISPLAY_CORNER_SLOP_PX && abs(pageY - cornerY) <= DISPLAY_CORNER_SLOP_PX
+  return if (meetsCorner) radius else 0f
+}
+
+/** Rounds a moving page with the screen corners it covers at rest, so it peels off the display's edge. */
+internal fun GraphicsLayerScope.clipToDisplayCorners(
+  view: View,
+  bounds: Rect,
+) {
+  val topLeft = displayCornerRadius(view, RoundedCorner.POSITION_TOP_LEFT, bounds)
+  val topRight = displayCornerRadius(view, RoundedCorner.POSITION_TOP_RIGHT, bounds)
+  val bottomRight = displayCornerRadius(view, RoundedCorner.POSITION_BOTTOM_RIGHT, bounds)
+  val bottomLeft = displayCornerRadius(view, RoundedCorner.POSITION_BOTTOM_LEFT, bounds)
+  if (topLeft <= 0f && topRight <= 0f && bottomRight <= 0f && bottomLeft <= 0f) return
+  shape =
+    AbsoluteRoundedCornerShape(
+      topLeft = CornerSize(topLeft),
+      topRight = CornerSize(topRight),
+      bottomRight = CornerSize(bottomRight),
+      bottomLeft = CornerSize(bottomLeft),
+    )
+  clip = true
+}
+
 /**
  * Rounds and lifts a leaving screen. [fraction] fades the treatment in and out so the page
- * remains unchanged at rest.
+ * remains unchanged at rest. A [peek] page slides over or off another one instead: while it moves it
+ * wears the display corners of [host] (see [clipToDisplayCorners]), which match the screen at rest.
  */
 internal fun Modifier.backNavigationCard(
   view: View,
+  host: WindowBounds,
+  peek: () -> Boolean,
   fraction: () -> Float,
   fallbackRadiusPx: Float,
   elevationPx: Float,
   matchDisplayCorners: Boolean,
 ): Modifier =
   graphicsLayer {
+    if (peek()) {
+      clipToDisplayCorners(view, host.rect)
+      return@graphicsLayer
+    }
     val amount = fraction()
     if (amount <= 0f) return@graphicsLayer
     val insets = if (matchDisplayCorners && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.rootWindowInsets else null
