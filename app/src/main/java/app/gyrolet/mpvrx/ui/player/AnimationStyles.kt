@@ -108,11 +108,8 @@ enum class BackAnimationStyle(
   /** The leaving screen shrinks away while the next one slides in and fades up (PixelPlayer). */
   Expressive("Expressive"),
 
-  /** Back drags the screen away with the finger to uncover the dimmed previous one (Telegram). */
+  /** Back slides the screen away to uncover the dimmed previous one (Telegram). */
   Peek("Peek"),
-
-  /** Back shrinks the screen into a centered card, then fades it away. */
-  Card("Card"),
 
   /** Screens cross-fade in place. */
   SoftFade("Soft fade"),

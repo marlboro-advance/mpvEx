@@ -70,9 +70,9 @@ mpvRx pushes the mpv-android experience further with deep customization, thermal
 |---|---|
 | **25+ Color Themes** | Default, Dynamic (Material You), Catppuccin, Nord, Tokyo Night, Rose Pine, Gruvbox, Dracula, and many more |
 | **AMOLED Pure Black Mode** | Every theme has a dedicated variant with pure black backgrounds |
-| **Player Controls Animation** | 4 animation styles: Slide, Fade, Cinematic, and Bounce, or Off |
-| **Video Opening Animation** | Fade, Cinematic letterbox bars, Iris, or Curtain, played once the first frame is on screen |
-| **Navigation & Back Animation** | Expressive, Peek, Card, or Soft fade for opening screens, tabs, and predictive back gestures |
+| **Player Controls Animation** | Off by default. Choose Slide, Fade, Cinematic, or Bounce. |
+| **Video Opening Animation** | Off by default. Fade, Cinematic letterbox bars, Iris, and Curtain start once the first frame is on screen. |
+| **Navigation & Back Animation** | Expressive by default. Peek and Soft fade are also available for opening screens, tabs, and predictive back gestures. |
 | **Always Dark Mode** | Option to keep player controls in dark theme regardless of app theme |
 | **Themed Player Controls** | Adaptive controls that match your app theme or system accent |
 | **Responsive Sheets & Panels** | Long sheets such as Media Info open just over half-height in portrait and can expand to fill the usable space. Landscape panels and initial sheets stay within 85% of the usable height; tablets get wider sheets. Drag floating panels by their handle or compact header. Liquid Glass keeps panel rows translucent and honors the backdrop opacity; native HDR uses a translucent fallback without sampling the video. |

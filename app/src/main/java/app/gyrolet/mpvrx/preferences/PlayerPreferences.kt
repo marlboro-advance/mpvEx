@@ -409,8 +409,8 @@ class PlayerPreferences(
 
   // ── Animation settings ──────────────────────────────────────────────────
 
-  /** How the player controls appear and disappear. Default = slide and fade. */
-  val controlsAnimStyle = preferenceStore.getEnum("controls_anim_style", ControlsAnimationStyle.Default)
+  /** How the player controls appear and disappear. Off by default. */
+  val controlsAnimStyle = preferenceStore.getEnum("controls_anim_style", ControlsAnimationStyle.None)
 
   /** How a video is revealed once it starts. Off by default. */
   val videoOpenAnimation = preferenceStore.getEnum("video_open_animation", VideoOpenAnimation.None)

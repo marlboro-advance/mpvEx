@@ -359,7 +359,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     var tabBackDirection by remember { mutableIntStateOf(1) }
     var tabJumpDirection by remember { mutableIntStateOf(1) }
     val readingDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-    val usesTabRevealMotion = navStyle == BackAnimationStyle.Peek || navStyle == BackAnimationStyle.Card
     var isDirectTabJumpInProgress by remember { mutableStateOf(false) }
 
     // Adjacent tabs are pre-composed for instant swipes, but not during startup: composing Music
@@ -670,11 +669,11 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     alpha = tabContentAlpha.value
                     val backPreview = tabBackPreview.value
                     if (!reduceMotion) {
-                      if (usesTabRevealMotion) {
+                      if (navStyle == BackAnimationStyle.Peek) {
                         if (backPreview > 0f) {
-                          applyTabRevealMotion(navStyle, backPreview, tabBackDirection)
+                          applyTabRevealMotion(backPreview, tabBackDirection)
                         } else if (alpha < 1f) {
-                          applyTabRevealMotion(navStyle, 1f - alpha, tabJumpDirection)
+                          applyTabRevealMotion(1f - alpha, tabJumpDirection)
                         }
                       } else if (backPreview > 0f) {
                         val scale = 1f - 0.08f * backPreview
