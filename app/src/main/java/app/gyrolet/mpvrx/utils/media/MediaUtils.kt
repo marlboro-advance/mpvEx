@@ -327,6 +327,7 @@ object MediaUtils {
     val isAudioMedia =
       isAudio ||
         videoSource?.isAudio == true ||
+        HttpUtils.isDirectRadioUrl(playbackUri) ||
         (localPath?.let { File(it).extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS } ?: false)
 
     if (shouldPlayInMiniPlayerOnly(isAudioMedia)) {

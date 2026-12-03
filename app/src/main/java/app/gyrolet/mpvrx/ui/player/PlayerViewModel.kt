@@ -2601,8 +2601,8 @@ class PlayerViewModel(
   val isPlaylistSwipeActive = MutableStateFlow(false)
   val playlistSwipeOffset = MutableStateFlow(0f)
   val panelShown = MutableStateFlow(Panels.None)
-  private val _videoOpenAnimationState = MutableStateFlow(VideoOpenAnimationState())
-  val videoOpenAnimationState: StateFlow<VideoOpenAnimationState> = _videoOpenAnimationState.asStateFlow()
+  private val _isOpeningMedia = MutableStateFlow(true)
+  val isOpeningMedia: StateFlow<Boolean> = _isOpeningMedia.asStateFlow()
 
   // Seek state — combined to allow atomic updates and reduce flow count
   data class SeekState(
@@ -3672,24 +3672,11 @@ class PlayerViewModel(
     _showSkipChipAuto.value = false
     skippedSegments.clear()
     pendingIntroLookupTitle = currentMediaTitle.takeIf { it.isNotBlank() }
-    _videoOpenAnimationState.update {
-      it.copy(
-        loadToken = it.loadToken + 1,
-        isWaitingForVideo = true,
-        firstFrameShown = false,
-      )
-    }
+    _isOpeningMedia.value = true
   }
 
-  /** [firstFrameShown]: playback has started, so the video's first frame is on screen. */
-  fun onVideoLoadCompleted(firstFrameShown: Boolean = false) {
-    _videoOpenAnimationState.update { current ->
-      if (current.isWaitingForVideo || (firstFrameShown && !current.firstFrameShown)) {
-        current.copy(isWaitingForVideo = false, firstFrameShown = current.firstFrameShown || firstFrameShown)
-      } else {
-        current
-      }
-    }
+  fun onVideoLoadCompleted() {
+    _isOpeningMedia.value = false
     syncplayManager.updateFileInfo(currentSyncplayFileInfo())
     applyEqualizerMpvFilters()
     if (isAudioOnly.value) loadLyricsForCurrentTrack()

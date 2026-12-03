@@ -9,13 +9,12 @@
 
 package app.gyrolet.mpvrx.ui.player
 
+import android.os.SystemClock
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -35,8 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -46,8 +46,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.gyrolet.mpvrx.ui.theme.AppMotion
-import kotlinx.coroutines.delay
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -77,10 +75,10 @@ enum class VideoOpenAnimation(
 ) {
   None("Off"),
 
-  /** The picture fades up from black. */
+  /** A light tint fades off the picture. */
   FadeDark("Fade"),
 
-  /** Black bars part from the centre to a widescreen letterbox, hold, then leave. */
+  /** Letterbox bars clear the edges of the picture. */
   CinemaBars("Cinematic"),
 
   /** A soft-edged circle opens from the centre. */
@@ -89,14 +87,6 @@ enum class VideoOpenAnimation(
   /** A black curtain rises off the picture. */
   SlideUp("Curtain"),
 }
-
-/** Whether the selected open animation should still cover the player for the current load. */
-data class VideoOpenAnimationState(
-  val loadToken: Long = 0L,
-  val isWaitingForVideo: Boolean = true,
-  /** mpv started playback, so the first frame is on screen. */
-  val firstFrameShown: Boolean = false,
-)
 
 /**
  * How screens open, close and switch tabs. A back gesture previews the same motion a Back press
@@ -119,7 +109,6 @@ enum class BackAnimationStyle(
 // Controls enter / exit helpers
 // ────────────────────────────────────────────────────────────────────────────
 
-// Callers pass these durations scaled by the Animation speed setting.
 private const val CONTROLS_ENTER_BASE_MS = 100f
 private const val CONTROLS_EXIT_BASE_MS = 300f
 
@@ -135,11 +124,9 @@ private fun controlsStiffness(
 
 private fun controlsEnter(
   style: ControlsAnimationStyle,
-  reduceMotion: Boolean,
   enterMs: Int,
   slide: (FiniteAnimationSpec<IntOffset>) -> EnterTransition,
 ): EnterTransition {
-  if (reduceMotion) return EnterTransition.None
   val fade = tween<Float>(durationMillis = enterMs, easing = LinearOutSlowInEasing)
   return when (style) {
     ControlsAnimationStyle.Default ->
@@ -176,11 +163,9 @@ private fun controlsEnter(
 
 private fun controlsExit(
   style: ControlsAnimationStyle,
-  reduceMotion: Boolean,
   exitMs: Int,
   slide: (FiniteAnimationSpec<IntOffset>) -> ExitTransition,
 ): ExitTransition {
-  if (reduceMotion) return ExitTransition.None
   val fade = tween<Float>(durationMillis = exitMs, easing = FastOutSlowInEasing)
   return when (style) {
     ControlsAnimationStyle.Default ->
@@ -211,151 +196,144 @@ private fun controlsExit(
   }
 }
 
-/**
- * Build an [EnterTransition] for controls that have a *horizontal* natural direction.
- *
- * @param offsetX  lambda that returns the initial horizontal pixel offset (same convention as
- *                 [slideInHorizontally]).  Ignored for styles that don't slide horizontally.
- */
-fun buildControlsEnterH(
-  style: ControlsAnimationStyle,
-  reduceMotion: Boolean,
-  enterMs: Int,
-  offsetX: (fullWidth: Int) -> Int,
-): EnterTransition = controlsEnter(style, reduceMotion, enterMs) { spec -> slideInHorizontally(spec, offsetX) }
+internal class PlayerControlsMotion(
+  private val style: ControlsAnimationStyle,
+  speedMultiplier: Float,
+) {
+  class Transition(
+    val enter: EnterTransition,
+    val exit: ExitTransition,
+  )
 
-fun buildControlsExitH(
-  style: ControlsAnimationStyle,
-  reduceMotion: Boolean,
-  exitMs: Int,
-  offsetX: (fullWidth: Int) -> Int,
-): ExitTransition = controlsExit(style, reduceMotion, exitMs) { spec -> slideOutHorizontally(spec, offsetX) }
+  private val speed = animationSpeedMultiplier(speedMultiplier)
+  val enterMs = (CONTROLS_ENTER_BASE_MS * speed).toInt().coerceAtLeast(30)
+  val exitMs = (CONTROLS_EXIT_BASE_MS * speed).toInt().coerceAtLeast(50)
 
-/**
- * Build an [EnterTransition] for controls that have a *vertical* natural direction.
- *
- * @param offsetY  lambda returning the initial vertical pixel offset.
- */
-fun buildControlsEnterV(
-  style: ControlsAnimationStyle,
-  reduceMotion: Boolean,
-  enterMs: Int,
-  offsetY: (fullHeight: Int) -> Int,
-): EnterTransition = controlsEnter(style, reduceMotion, enterMs) { spec -> slideInVertically(spec, offsetY) }
+  val left by lazy(LazyThreadSafetyMode.NONE) { horizontal { -it } }
+  val right by lazy(LazyThreadSafetyMode.NONE) { horizontal { it } }
+  val top by lazy(LazyThreadSafetyMode.NONE) { vertical { -it } }
+  val bottom by lazy(LazyThreadSafetyMode.NONE) { vertical { it } }
+  val center by lazy(LazyThreadSafetyMode.NONE) { vertical { 0 } }
 
-fun buildControlsExitV(
-  style: ControlsAnimationStyle,
-  reduceMotion: Boolean,
-  exitMs: Int,
-  offsetY: (fullHeight: Int) -> Int,
-): ExitTransition = controlsExit(style, reduceMotion, exitMs) { spec -> slideOutVertically(spec, offsetY) }
+  private fun horizontal(offset: (Int) -> Int): Transition =
+    if (style == ControlsAnimationStyle.None) {
+      NoMotion
+    } else {
+      Transition(
+        controlsEnter(style, enterMs) { slideInHorizontally(it, offset) },
+        controlsExit(style, exitMs) { slideOutHorizontally(it, offset) },
+      )
+    }
+
+  private fun vertical(offset: (Int) -> Int): Transition =
+    if (style == ControlsAnimationStyle.None) {
+      NoMotion
+    } else {
+      Transition(
+        controlsEnter(style, enterMs) { slideInVertically(it, offset) },
+        controlsExit(style, exitMs) { slideOutVertically(it, offset) },
+      )
+    }
+
+  private companion object {
+    val NoMotion = Transition(EnterTransition.None, ExitTransition.None)
+  }
+}
 
 // ────────────────────────────────────────────────────────────────────────────
 // Video-open animation overlay
 // ────────────────────────────────────────────────────────────────────────────
 
 private val RevealEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-private val CurtainEasing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
-private const val REVEAL_HOLD_MS = 90L
+private const val MAX_OPENING_EFFECT_MS = 320
 
-// A load that never shows a frame (an error, or audio without cover art) must not stay covered.
-private const val FIRST_FRAME_TIMEOUT_MS = 1_500L
-private const val CINEMA_LETTERBOX = 0.12f
+private fun animationSpeedMultiplier(speed: Float): Float =
+  speed.takeIf { it.isFinite() }?.coerceIn(0.25f, 2.5f) ?: 1f
 
-private fun VideoOpenAnimation.revealMillis(): Int =
-  when (this) {
-    VideoOpenAnimation.FadeDark -> 450
-    VideoOpenAnimation.CinemaBars -> 1_400
-    VideoOpenAnimation.Iris -> 800
-    VideoOpenAnimation.SlideUp -> 750
-    VideoOpenAnimation.None -> 0
-  }
+internal fun VideoOpenAnimation.revealDurationMillis(speedMultiplier: Float): Int {
+  val duration =
+    when (this) {
+      VideoOpenAnimation.FadeDark -> 160
+      VideoOpenAnimation.CinemaBars -> 260
+      VideoOpenAnimation.Iris -> 240
+      VideoOpenAnimation.SlideUp -> 200
+      VideoOpenAnimation.None -> 0
+    }
+  return (duration * animationSpeedMultiplier(speedMultiplier)).roundToInt().coerceAtMost(MAX_OPENING_EFFECT_MS)
+}
+
+internal fun videoOpenRevealProgress(
+  playbackStartedAtMs: Long,
+  nowMs: Long,
+  durationMs: Int,
+): Float =
+  if (durationMs <= 0) 1f else ((nowMs - playbackStartedAtMs).toFloat() / durationMs).coerceIn(0f, 1f)
 
 /**
- * Covers the player in black while media loads, then reveals the picture with the selected
- * [VideoOpenAnimation] once mpv shows the first frame. Draws nothing for [VideoOpenAnimation.None]
- * or with reduced motion.
+ * Adds a short effect over a visible picture, never a cover while mpv is loading. Measuring from
+ * the native restart also prevents late composition or a window reattach from replaying the effect.
  */
 @Composable
-fun VideoOpenAnimationOverlay(
+internal fun VideoOpenAnimationOverlay(
   style: VideoOpenAnimation,
   speedMultiplier: Float,
-  animationState: VideoOpenAnimationState,
+  playbackStartedAtMs: Long?,
 ) {
-  if (style == VideoOpenAnimation.None || AppMotion.playerReducedMotion()) return
-  val speed = speedMultiplier.takeIf { it.isFinite() }?.coerceIn(0.25f, 2.5f) ?: 1f
-
-  key(animationState.loadToken) {
-    // 0 covers the player; 1 has revealed it.
-    val reveal = remember { Animatable(0f) }
-    LaunchedEffect(animationState.isWaitingForVideo, animationState.firstFrameShown) {
-      if (animationState.isWaitingForVideo) return@LaunchedEffect
-      delay(if (animationState.firstFrameShown) REVEAL_HOLD_MS else FIRST_FRAME_TIMEOUT_MS)
-      reveal.animateTo(
-        targetValue = 1f,
-        animationSpec =
-          tween(
-            durationMillis = (style.revealMillis() * speed).roundToInt(),
-            // The cinematic bars run their own phases over a linear timeline.
-            easing = if (style == VideoOpenAnimation.CinemaBars) LinearEasing else RevealEasing,
-          ),
-      )
+  if (style == VideoOpenAnimation.None || playbackStartedAtMs == null || AppMotion.playerReducedMotion()) return
+  val duration = style.revealDurationMillis(speedMultiplier)
+  val reveal =
+    remember(playbackStartedAtMs, duration) {
+      mutableFloatStateOf(videoOpenRevealProgress(playbackStartedAtMs, SystemClock.elapsedRealtime(), duration))
     }
-    val revealed by remember { derivedStateOf { reveal.value >= 1f } }
-    // A labeled return from this inline key can leave an invalid method in R8's input.
-    if (!revealed) {
-      Canvas(Modifier.fillMaxSize()) {
-        val progress = reveal.value
-        when (style) {
-          VideoOpenAnimation.FadeDark -> drawRect(Color.Black.copy(alpha = 1f - progress))
+  val visible by remember(reveal) { derivedStateOf { reveal.floatValue < 1f } }
+  if (!visible) return
 
-          VideoOpenAnimation.CinemaBars -> {
-            val barFraction =
-              when {
-                progress < 0.55f -> lerp(0.5f, CINEMA_LETTERBOX, RevealEasing.transform(progress / 0.55f))
-                progress < 0.7f -> CINEMA_LETTERBOX
-                else -> lerp(CINEMA_LETTERBOX, 0f, FastOutSlowInEasing.transform((progress - 0.7f) / 0.3f))
-              }
-            // Round outward so the two bars never leave a hairline between them while closed.
-            val barHeight = ceil(size.height * barFraction)
-            drawRect(Color.Black, size = Size(size.width, barHeight))
-            drawRect(Color.Black, topLeft = Offset(0f, size.height - barHeight), size = Size(size.width, barHeight))
-          }
+  LaunchedEffect(reveal) {
+    while (reveal.floatValue < 1f) {
+      withFrameNanos {
+        reveal.floatValue = videoOpenRevealProgress(playbackStartedAtMs, SystemClock.elapsedRealtime(), duration)
+      }
+    }
+  }
+  Canvas(Modifier.fillMaxSize()) {
+    val progress = RevealEasing.transform(reveal.floatValue)
+    if (progress < 1f && size.width > 0f && size.height > 0f) {
+      when (style) {
+        VideoOpenAnimation.FadeDark -> drawRect(Color.Black.copy(alpha = 0.35f * (1f - progress)))
 
-          VideoOpenAnimation.Iris -> {
-            val radius = progress * hypot(size.width / 2f, size.height / 2f)
-            val feather = 32.dp.toPx()
-            if (radius < 1f) {
-              drawRect(Color.Black)
-            } else {
-              val clearUntil = ((radius - feather) / radius).coerceAtLeast(0f)
-              drawRect(
-                Brush.radialGradient(
-                  0f to Color.Transparent,
-                  clearUntil to Color.Transparent,
-                  1f to Color.Black,
-                  center = center,
-                  radius = radius,
-                ),
-              )
-            }
-          }
-
-          VideoOpenAnimation.SlideUp -> {
-            val edge = 40.dp.toPx()
-            val lift = CurtainEasing.transform(progress) * (size.height + edge)
-            val bottom = size.height - lift
-            if (bottom > 0f) drawRect(Color.Black, size = Size(size.width, bottom))
-            // A soft hem keeps the rising edge from looking like a hard wipe.
-            drawRect(
-              Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = bottom, endY = bottom + edge),
-              topLeft = Offset(0f, bottom),
-              size = Size(size.width, edge),
-            )
-          }
-
-          VideoOpenAnimation.None -> Unit
+        VideoOpenAnimation.CinemaBars -> {
+          val barHeight = size.height * 0.14f * (1f - progress)
+          drawRect(Color.Black, size = Size(size.width, barHeight))
+          drawRect(Color.Black, topLeft = Offset(0f, size.height - barHeight), size = Size(size.width, barHeight))
         }
+
+        VideoOpenAnimation.Iris -> {
+          val diagonal = hypot(size.width / 2f, size.height / 2f)
+          val feather = minOf(32.dp.toPx(), diagonal * 0.2f)
+          val radius = lerp(diagonal * 0.6f, diagonal + feather, progress)
+          drawRect(
+            Brush.radialGradient(
+              0f to Color.Transparent,
+              (radius - feather) / radius to Color.Transparent,
+              1f to Color.Black.copy(alpha = 0.65f),
+              center = center,
+              radius = radius,
+            ),
+          )
+        }
+
+        VideoOpenAnimation.SlideUp -> {
+          val edge = minOf(40.dp.toPx(), size.height * 0.08f)
+          val bottom = lerp(size.height * 0.22f, -edge, progress)
+          if (bottom > 0f) drawRect(Color.Black, size = Size(size.width, bottom))
+          drawRect(
+            Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = bottom, endY = bottom + edge),
+            topLeft = Offset(0f, bottom),
+            size = Size(size.width, edge),
+          )
+        }
+
+        VideoOpenAnimation.None -> Unit
       }
     }
   }

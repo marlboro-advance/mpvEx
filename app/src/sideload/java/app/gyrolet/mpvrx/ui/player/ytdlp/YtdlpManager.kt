@@ -86,7 +86,8 @@ object YtdlpManager {
               "^[^?#]+%.$extension$",
               "^[^?#]+%.$extension[?#]",
             )
-          }
+          } +
+        HttpUtils.directRadioHookExclusions
     ).joinToString("|")
 
   fun getYtdlDir(context: Context): File = File(context.filesDir, YTDL_DIR).apply { if (!exists()) mkdirs() }
@@ -108,7 +109,7 @@ object YtdlpManager {
       return false
     }
 
-    return !HttpUtils.isDirectMediaUrl(uri)
+    return !HttpUtils.isDirectMediaUrl(uri) && !HttpUtils.isDirectRadioUrl(uri)
   }
 
   fun isPotentialPlaylistUrl(source: String): Boolean {
@@ -499,7 +500,7 @@ object YtdlpManager {
     PlaybackSession.setOptionString("script-opts-append", "ytdl_hook-all_formats=yes")
     PlaybackSession.setOptionString("script-opts-append", "ytdl_hook-force_all_formats=yes")
     PlaybackSession.setOptionString("script-opts-append", "ytdl_hook-try_ytdl_first=yes")
-    // Skip yt-dlp for direct media/manifest URLs (.m3u8/.mpd/.mp4/.ts/...). Without this,
+    // Skip yt-dlp for direct media/manifest URLs and live radio mounts. Without this,
     // ytdl_hook intercepts every http(s) URL and routes it through yt-dlp's generic
     // extractor, which chokes on tokenized HLS/CDN links — so mpv never falls back to
     // ffmpeg's native HLS demuxer and playback fails (while MX Player/VLC play it fine).

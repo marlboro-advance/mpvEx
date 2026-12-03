@@ -143,6 +143,7 @@ import app.gyrolet.mpvrx.ui.liquidglass.LiquidPillButton
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.gyrolet.mpvrx.ui.liquidglass.LocalPlayerHdrOutputEnabled
 import app.gyrolet.mpvrx.ui.liquidglass.LocalPlayerLiquidGlassActive
+import app.gyrolet.mpvrx.ui.player.ControlsAnimationStyle
 import app.gyrolet.mpvrx.ui.player.DeclaredPlaybackMediaKind
 import app.gyrolet.mpvrx.ui.player.Decoder.Companion.getDecoderFromValue
 import app.gyrolet.mpvrx.ui.player.InAppMusicSheetState
@@ -152,14 +153,11 @@ import app.gyrolet.mpvrx.ui.player.Panels
 import app.gyrolet.mpvrx.ui.player.PlaybackPhase
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerActivity
+import app.gyrolet.mpvrx.ui.player.PlayerControlsMotion
 import app.gyrolet.mpvrx.ui.player.PlayerUpdates
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
 import app.gyrolet.mpvrx.ui.player.Sheets
 import app.gyrolet.mpvrx.ui.player.VideoOpenAnimationOverlay
-import app.gyrolet.mpvrx.ui.player.buildControlsEnterH
-import app.gyrolet.mpvrx.ui.player.buildControlsEnterV
-import app.gyrolet.mpvrx.ui.player.buildControlsExitH
-import app.gyrolet.mpvrx.ui.player.buildControlsExitV
 import app.gyrolet.mpvrx.ui.player.components.VideoGlassBackdropSource
 import app.gyrolet.mpvrx.ui.player.components.rememberVideoGlassSource
 import app.gyrolet.mpvrx.ui.player.components.rememberViewGlassSource
@@ -187,6 +185,7 @@ import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
 import app.gyrolet.mpvrx.ui.player.declaredMediaKind
 import app.gyrolet.mpvrx.ui.player.shouldUseTextureRendering
+import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.ui.theme.playerRippleConfiguration
 import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.utils.device.DeviceFormFactor
@@ -495,7 +494,7 @@ fun PlayerControls(
   val showChapterIndicators by playerPreferences.showChapterIndicators.collectAsState()
   // The buffering pill reads torrent details itself, so stats ticks do not re-run the controls tree.
   val torrentStateHolder = viewModel.torrentState.collectAsState()
-  val videoOpenAnimState by viewModel.videoOpenAnimationState.collectAsState()
+  val isOpeningMedia by viewModel.isOpeningMedia.collectAsState()
   val showLoadingCircle by playerPreferences.showLoadingCircle.collectAsState()
 
   var isSeeking by remember { mutableStateOf(false) }
@@ -507,7 +506,7 @@ fun PlayerControls(
   }
   // Opening a network item (including link resolution before mpv starts) waits on the network too.
   val openingNetworkStream =
-    videoOpenAnimState.isWaitingForVideo &&
+    isOpeningMedia &&
       playbackSessionState.error == null &&
       playbackSessionState.phase != app.gyrolet.mpvrx.ui.player.PlaybackPhase.ERROR &&
       currentQueueItem?.let { item ->
@@ -808,16 +807,30 @@ fun PlayerControls(
 
   val videoOpenAnim by playerPreferences.videoOpenAnimation.collectAsState()
   val animSpeed by playerPreferences.animationSpeed.collectAsState()
+  val controlsAnimStyle by playerPreferences.controlsAnimStyle.collectAsState()
+  val playbackReady = playbackSessionState.phase == PlaybackPhase.READY || playbackSessionState.phase == PlaybackPhase.BACKGROUND
+  val videoStarting =
+    !defaultAudioPlayer &&
+      (
+        isOpeningMedia ||
+          playbackSessionState.phase == PlaybackPhase.LOADING ||
+          (playbackReady && playbackSessionState.playbackStartedAtMs == null)
+      )
+  // Keep the controls usable without animating layouts while the renderer is starting.
+  val controlsStyle =
+    if (videoStarting || reduceMotion || AppMotion.shouldReduceMotion()) ControlsAnimationStyle.None else controlsAnimStyle
+  val controlsMotion = remember(controlsStyle, animSpeed) { PlayerControlsMotion(controlsStyle, animSpeed) }
+  val videoOpenedAtMs = playbackSessionState.playbackStartedAtMs.takeIf { playbackReady && !videoStarting && !defaultAudioPlayer }
 
   val transparentOverlay by animateFloatAsState(
     if (controlsShown && !areControlsLocked && !areSlidersShown) .8f else 0f,
     animationSpec =
-      if (reduceMotion) {
+      if (controlsStyle == ControlsAnimationStyle.None) {
         snap()
       } else if (controlsShown && !areControlsLocked && !areSlidersShown) {
-        playerControlsEnterAnimationSpec((100 * animSpeed).toInt().coerceAtLeast(30))
+        playerControlsEnterAnimationSpec(controlsMotion.enterMs)
       } else {
-        playerControlsExitAnimationSpec((300 * animSpeed).toInt().coerceAtLeast(50))
+        playerControlsExitAnimationSpec(controlsMotion.exitMs)
       },
     label = "controls_transparent_overlay",
   )
@@ -831,12 +844,12 @@ fun PlayerControls(
       0f
     },
     animationSpec =
-      if (reduceMotion) {
+      if (controlsStyle == ControlsAnimationStyle.None) {
         snap()
       } else if (controlsShown && !areControlsLocked && !areSlidersShown) {
-        playerControlsEnterAnimationSpec((100 * animSpeed).toInt().coerceAtLeast(30))
+        playerControlsEnterAnimationSpec(controlsMotion.enterMs)
       } else {
-        playerControlsExitAnimationSpec((300 * animSpeed).toInt().coerceAtLeast(50))
+        playerControlsExitAnimationSpec(controlsMotion.exitMs)
       },
     label = "controls_edge_vignette",
   )
@@ -886,7 +899,7 @@ fun PlayerControls(
     val tvVolumePercent by viewModel.currentVolumePercent.collectAsState()
     val tvMpvVolume by PlaybackSession.propInt["volume"].collectAsStateWithLifecycle()
     val tvSwapVolumeAndBrightness by playerPreferences.swapVolumeAndBrightness.collectAsState()
-    val tvControlsAnimStyle by playerPreferences.controlsAnimStyle.collectAsState()
+    val tvVolumeMotion = if (tvSwapVolumeAndBrightness) controlsMotion.right else controlsMotion.left
     val tvVolumeBoostCap by audioPreferences.volumeBoostCap.collectAsState()
     val tvDisplayVolumeAsPercentage by playerPreferences.displayVolumeAsPercentage.collectAsState()
     // Some TV remotes send volume keys to Android instead of to this Activity.
@@ -937,7 +950,7 @@ fun PlayerControls(
           VideoOpenAnimationOverlay(
             style = videoOpenAnim,
             speedMultiplier = animSpeed,
-            animationState = videoOpenAnimState,
+            playbackStartedAtMs = videoOpenedAtMs,
           )
           key(playbackSessionState.generation) {
             DoubleTapToSeekOvals(
@@ -1024,18 +1037,8 @@ fun PlayerControls(
           )
           AnimatedVisibility(
             visible = tvVolumeVisible && tvShowVolumeOverlay,
-            enter =
-              buildControlsEnterH(
-                tvControlsAnimStyle,
-                reduceMotion,
-                (100 * animSpeed).toInt().coerceAtLeast(30),
-              ) { if (tvSwapVolumeAndBrightness) it else -it },
-            exit =
-              buildControlsExitH(
-                tvControlsAnimStyle,
-                reduceMotion,
-                (300 * animSpeed).toInt().coerceAtLeast(50),
-              ) { if (tvSwapVolumeAndBrightness) it else -it },
+            enter = tvVolumeMotion.enter,
+            exit = tvVolumeMotion.exit,
             modifier =
               Modifier
                 .align(if (tvSwapVolumeAndBrightness) Alignment.CenterEnd else Alignment.CenterStart)
@@ -1118,7 +1121,7 @@ fun PlayerControls(
         VideoOpenAnimationOverlay(
           style = videoOpenAnim,
           speedMultiplier = animSpeed,
-          animationState = videoOpenAnimState,
+          playbackStartedAtMs = videoOpenedAtMs,
         )
         if (enableLiquidGlass && playerKyantBackdrop != null) {
           VideoGlassBackdropSource(activeGlassSource, playerKyantBackdrop)
@@ -1315,10 +1318,8 @@ fun PlayerControls(
               val volumePercent by viewModel.currentVolumePercent.collectAsState()
               val mpvVolume by PlaybackSession.propInt["volume"].collectAsStateWithLifecycle()
               val swapVolumeAndBrightness by playerPreferences.swapVolumeAndBrightness.collectAsState()
-              // Overlay visibility — Group 1
-              val controlsAnimStyle by playerPreferences.controlsAnimStyle.collectAsState()
-              val enterMs = (100 * animSpeed).toInt().coerceAtLeast(30)
-              val exitMs = (300 * animSpeed).toInt().coerceAtLeast(50)
+              val brightnessMotion = if (swapVolumeAndBrightness) controlsMotion.left else controlsMotion.right
+              val volumeMotion = if (swapVolumeAndBrightness) controlsMotion.right else controlsMotion.left
 
               // Slider display duration: 1000ms shown + 300ms exit animation = 1300ms total
               val sliderDisplayDuration = 1000L
@@ -1369,18 +1370,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 isBrightnessSliderShown && showBrightnessGestureOverlay,
-                enter =
-                  buildControlsEnterH(
-                    controlsAnimStyle,
-                    reduceMotion,
-                    enterMs,
-                  ) { if (swapVolumeAndBrightness) -it else it },
-                exit =
-                  buildControlsExitH(
-                    controlsAnimStyle,
-                    reduceMotion,
-                    exitMs,
-                  ) { if (swapVolumeAndBrightness) -it else it },
+                enter = brightnessMotion.enter,
+                exit = brightnessMotion.exit,
                 modifier =
                   Modifier
                     .clickable {
@@ -1399,18 +1390,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 isVolumeSliderShown && showVolumeGestureOverlay,
-                enter =
-                  buildControlsEnterH(
-                    controlsAnimStyle,
-                    reduceMotion,
-                    enterMs,
-                  ) { if (swapVolumeAndBrightness) it else -it },
-                exit =
-                  buildControlsExitH(
-                    controlsAnimStyle,
-                    reduceMotion,
-                    exitMs,
-                  ) { if (swapVolumeAndBrightness) it else -it },
+                enter = volumeMotion.enter,
+                exit = volumeMotion.exit,
                 modifier =
                   Modifier
                     .clickable {
@@ -1575,8 +1556,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 shouldShowPlayerUpdate,
-                enter = buildControlsEnterV(controlsAnimStyle, reduceMotion, enterMs) { -it },
-                exit = buildControlsExitV(controlsAnimStyle, reduceMotion, exitMs) { -it },
+                enter = controlsMotion.top.enter,
+                exit = controlsMotion.top.exit,
                 modifier =
                   Modifier
                     .then(
@@ -1772,8 +1753,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 visible = showLandscapeLeftCustomButtons,
-                enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { -it },
-                exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { -it },
+                enter = controlsMotion.left.enter,
+                exit = controlsMotion.left.exit,
                 modifier =
                   navigationStartPaddingModifier
                     .constrainAs(customLeftButtonsRef) {
@@ -1812,8 +1793,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 visible = showLandscapeRightCustomButtons,
-                enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { it },
-                exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { it },
+                enter = controlsMotion.right.enter,
+                exit = controlsMotion.right.exit,
                 modifier =
                   navigationEndPaddingModifier
                     .constrainAs(customRightButtonsRef) {
@@ -1852,8 +1833,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 visible = showPortraitCustomButtons,
-                enter = buildControlsEnterV(controlsAnimStyle, reduceMotion, enterMs) { it },
-                exit = buildControlsExitV(controlsAnimStyle, reduceMotion, exitMs) { it },
+                enter = controlsMotion.bottom.enter,
+                exit = controlsMotion.bottom.exit,
                 modifier =
                   navigationHorizontalPaddingModifier
                     .constrainAs(customButtonsPortraitRef) {
@@ -1893,8 +1874,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 visible = controlsShown && areControlsLocked,
-                enter = buildControlsEnterV(controlsAnimStyle, reduceMotion, enterMs) { it },
-                exit = buildControlsExitV(controlsAnimStyle, reduceMotion, exitMs) { it },
+                enter = controlsMotion.bottom.enter,
+                exit = controlsMotion.bottom.exit,
                 modifier =
                   Modifier
                     .then(
@@ -1936,8 +1917,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 visible = skipChipVisible,
-                enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { it },
-                exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { it },
+                enter = controlsMotion.right.enter,
+                exit = controlsMotion.right.exit,
                 modifier =
                   navigationEndPaddingModifier
                     .constrainAs(skipSegmentChip) {
@@ -2236,8 +2217,8 @@ fun PlayerControls(
                     !areControlsLocked &&
                     !areSlidersShown &&
                     (sharedLandscapeRow || !showBufferingIndicator),
-                enter = buildControlsEnterV(controlsAnimStyle, reduceMotion, enterMs) { 0 },
-                exit = buildControlsExitV(controlsAnimStyle, reduceMotion, exitMs) { 0 },
+                enter = controlsMotion.center.enter,
+                exit = controlsMotion.center.exit,
                 modifier =
                   navigationHorizontalPaddingModifier.constrainAs(playerPauseButton) {
                     val horizontalMargin = if (isPortrait) spacing.large else spacing.medium
@@ -2281,8 +2262,8 @@ fun PlayerControls(
               AnimatedVisibility(
                 visible =
                 seekbarVisible,
-                enter = buildControlsEnterV(controlsAnimStyle, reduceMotion, enterMs) { it },
-                exit = buildControlsExitV(controlsAnimStyle, reduceMotion, exitMs) { it },
+                enter = controlsMotion.bottom.enter,
+                exit = controlsMotion.bottom.exit,
                 modifier =
                   Modifier
                     .then(
@@ -2407,8 +2388,8 @@ fun PlayerControls(
                 val titleControls: @Composable () -> Unit = {
                   AnimatedVisibility(
                     visible = controlsShown && !areControlsLocked && !areSlidersShown,
-                    enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { -it },
-                    exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { -it },
+                    enter = controlsMotion.left.enter,
+                    exit = controlsMotion.left.exit,
                   ) {
                     val showAiIndicators = aiEnabled
                     val showRealtimeSubs = aiEnabled && realtimeSubsEnabled
@@ -2450,8 +2431,8 @@ fun PlayerControls(
                       actions = {
                         AnimatedVisibility(
                           visible = controlsShown && !areControlsLocked && !areSlidersShown,
-                          enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { it },
-                          exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { it },
+                          enter = controlsMotion.right.enter,
+                          exit = controlsMotion.right.exit,
                         ) {
                           PlayerButtonTheme {
                             LandscapeActionGroup(
@@ -2467,8 +2448,8 @@ fun PlayerControls(
                   }
                   AnimatedVisibility(
                     visible = controlsShown && !areControlsLocked && !areSlidersShown,
-                    enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { -it },
-                    exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { -it },
+                    enter = controlsMotion.left.enter,
+                    exit = controlsMotion.left.exit,
                   ) {
                     PlaybackFormatBadgeRow(Modifier.padding(top = 5.dp))
                   }
@@ -2477,8 +2458,8 @@ fun PlayerControls(
 
               AnimatedVisibility(
                 visible = separateBottomActions && controlsShown && !areControlsLocked && !areSlidersShown,
-                enter = buildControlsEnterH(controlsAnimStyle, reduceMotion, enterMs) { it },
-                exit = buildControlsExitH(controlsAnimStyle, reduceMotion, exitMs) { it },
+                enter = controlsMotion.right.enter,
+                exit = controlsMotion.right.exit,
                 modifier =
                   Modifier
                     .then(

@@ -31,6 +31,7 @@ class LinkDownloadCoordinator(
     if (scheme != "http" && scheme != "https") return Route.UNSUPPORTED
     val path = uri.path?.lowercase().orEmpty()
     return when {
+      HttpUtils.isDirectRadioUrl(uri) -> Route.UNSUPPORTED
       !BuildConfig.ENABLE_YTDLP ->
         if (path.endsWith(".m3u8") || path.endsWith(".mpd") || !HttpUtils.isDirectMediaUrl(uri)) {
           Route.UNSUPPORTED

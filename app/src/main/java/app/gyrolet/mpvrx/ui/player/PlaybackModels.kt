@@ -9,6 +9,7 @@
 
 package app.gyrolet.mpvrx.ui.player
 
+import android.net.Uri
 import app.gyrolet.mpvrx.utils.media.HttpUtils
 import app.gyrolet.mpvrx.utils.media.fileExtension
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
@@ -118,7 +119,9 @@ internal fun PlaybackItem.declaredMediaKind(): DeclaredPlaybackMediaKind {
   if (mimeType?.startsWith("audio/", ignoreCase = true) == true) return DeclaredPlaybackMediaKind.AUDIO
   if (mimeType?.startsWith("video/", ignoreCase = true) == true) return DeclaredPlaybackMediaKind.VIDEO
   if (HttpUtils.isMusicStreamingUrl(originalUri) ||
-    HttpUtils.isMusicStreamingUrl(playableUri)
+    HttpUtils.isMusicStreamingUrl(playableUri) ||
+    HttpUtils.isDirectRadioUrl(Uri.parse(originalUri)) ||
+    (playableUri != originalUri && HttpUtils.isDirectRadioUrl(Uri.parse(playableUri)))
   ) {
     return DeclaredPlaybackMediaKind.AUDIO
   }

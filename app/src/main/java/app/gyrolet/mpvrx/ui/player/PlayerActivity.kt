@@ -3206,7 +3206,7 @@ class PlayerActivity :
     setIntent(mediaIntent)
 
     if (isReady) {
-      viewModel.onVideoLoadCompleted(firstFrameShown = true)
+      viewModel.onVideoLoadCompleted()
     } else {
       viewModel.onVideoLoadStarted()
       // Notification re-entry can legitimately attach while mpv is still opening a remote file.
@@ -5377,8 +5377,6 @@ class PlayerActivity :
         if (!isReady) {
           isReady = true
         }
-        // Playback (re)started: the first frame is on screen, so the opening animation may reveal it.
-        viewModel.onVideoLoadCompleted(firstFrameShown = true)
       }
 
       MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
@@ -6504,8 +6502,7 @@ class PlayerActivity :
           }
           PlaybackSession.markForeground()
           isReady = PlaybackSession.state.value.phase == PlaybackPhase.READY
-          // Already playing: its picture is on screen.
-          if (isReady) viewModel.onVideoLoadCompleted(firstFrameShown = true)
+          if (isReady && viewModel.isOpeningMedia.value) viewModel.onVideoLoadCompleted()
           applyPlaybackBrightnessPolicy(isAudio = isCurrentMediaKnownAudio())
           applyLiveSessionOrientation(isAudioHint = isCurrentMediaKnownAudio())
           setOrientation()
@@ -7756,6 +7753,7 @@ class PlayerActivity :
   private fun isKnownAudioLaunch(sourceIntent: Intent): Boolean =
     sourceIntent.getBooleanExtra("is_audio", false) ||
       sourceIntent.type?.startsWith("audio/") == true ||
+      HttpUtils.isDirectRadioUrl(sourceIntent.data) ||
       HttpUtils.isMusicStreamingUrl(sourceIntent.dataString) ||
       sequenceOf(sourceIntent.dataString, sourceIntent.getStringExtra("local_media_path"))
         .filterNotNull()
