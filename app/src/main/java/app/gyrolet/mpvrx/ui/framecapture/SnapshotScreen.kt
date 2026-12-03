@@ -61,9 +61,9 @@ import app.gyrolet.mpvrx.preferences.SnapshotFolderSortType
 import app.gyrolet.mpvrx.preferences.SnapshotSortType
 import app.gyrolet.mpvrx.preferences.SortOrder
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
+import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
 import app.gyrolet.mpvrx.ui.browser.selection.SelectionState
 import app.gyrolet.mpvrx.ui.browser.states.EmptyState
 import app.gyrolet.mpvrx.ui.components.InlineSearchBar
@@ -75,6 +75,7 @@ import app.gyrolet.mpvrx.ui.framecapture.dialogs.SnapshotSortDialog
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.theme.wallpaperAwareBackgroundColor
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.popSafely
@@ -89,7 +90,7 @@ import org.koin.compose.koinInject
  * convention of listing loose pictures below the albums.
  */
 @Serializable
-object SnapshotScreen : Screen {
+object SnapshotScreen : BottomOverlayAwareScreen {
   @Composable
   override fun Content() {
     val context = LocalContext.current
@@ -287,6 +288,7 @@ object SnapshotScreen : Screen {
     }
 
     Scaffold(
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
       containerColor = wallpaperAwareBackgroundColor(),
       topBar = {
         when {

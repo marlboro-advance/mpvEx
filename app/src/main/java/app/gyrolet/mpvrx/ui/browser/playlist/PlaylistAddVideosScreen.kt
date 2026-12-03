@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +33,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -61,14 +59,15 @@ import app.gyrolet.mpvrx.domain.network.NetworkConnection
 import app.gyrolet.mpvrx.preferences.BrowserPreferences
 import app.gyrolet.mpvrx.preferences.MediaLayoutMode
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.repository.NetworkRepository
+import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.cards.FolderCard
 import app.gyrolet.mpvrx.ui.browser.cards.MediaSelectionGridGap
 import app.gyrolet.mpvrx.ui.browser.cards.MediaSelectionListGap
 import app.gyrolet.mpvrx.ui.browser.cards.VideoCard
 import app.gyrolet.mpvrx.ui.browser.cards.mediaSelectionNeighbors
 import app.gyrolet.mpvrx.ui.browser.cards.rememberVideoCardUiConfig
+import app.gyrolet.mpvrx.ui.browser.components.BrowserBottomActionButton
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
 import app.gyrolet.mpvrx.ui.browser.dialogs.FolderSortDialog
 import app.gyrolet.mpvrx.ui.browser.dialogs.VideoSortDialog
@@ -81,6 +80,7 @@ import app.gyrolet.mpvrx.ui.components.themedSegmentedButtonColors
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.theme.AppShapeScale
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.popSafely
@@ -113,7 +113,7 @@ private enum class AddSourceTab { LOCAL, NETWORK }
 data class PlaylistAddVideosScreen(
   val playlistId: Int,
   val isAudio: Boolean = false,
-) : Screen {
+) : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
   @Composable
   override fun Content() {
@@ -270,6 +270,11 @@ data class PlaylistAddVideosScreen(
       }
     }
 
+    // The local selection's action must not appear over the network source tab.
+    val selectedCount = if (selectedSourceTab == AddSourceTab.LOCAL) selectionManager?.selectedCount ?: 0 else 0
+    val bottomClearance = if (selectedCount > 0) 0.dp else LocalNavigationBarHeight.current
+    val itemContentPadding = PaddingValues(start = 8.dp, top = 4.dp, end = 8.dp, bottom = bottomClearance + 4.dp)
+
     Scaffold(
       containerColor =
         app.gyrolet.mpvrx.ui.theme
@@ -322,23 +327,15 @@ data class PlaylistAddVideosScreen(
         }
       },
       bottomBar = {
-        // The selection manager belongs to the local folder step; showing its count while the
-        // network source is on screen would offer to add videos the user can no longer see.
-        val selectedCount = if (selectedSourceTab == AddSourceTab.LOCAL) selectionManager?.selectedCount ?: 0 else 0
         if (selectedCount > 0) {
-          Surface(tonalElevation = 3.dp) {
-            Button(
-              onClick = { addSelectedToPlaylist() },
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-            ) {
-              Text(
-                stringResource(
-                  if (isAudio) R.string.playlist_add_songs_button else R.string.playlist_add_videos_button,
-                  selectedCount,
-                ),
-              )
-            }
-          }
+          BrowserBottomActionButton(
+            label =
+              stringResource(
+                if (isAudio) R.string.playlist_add_songs_button else R.string.playlist_add_videos_button,
+                selectedCount,
+              ),
+            onClick = ::addSelectedToPlaylist,
+          )
         }
       },
     ) { padding ->
@@ -395,7 +392,7 @@ data class PlaylistAddVideosScreen(
             LazyVerticalGrid(
               columns = GridCells.Fixed(columns),
               modifier = Modifier.fillMaxSize(),
-              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+              contentPadding = itemContentPadding,
               horizontalArrangement = Arrangement.spacedBy(2.dp),
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -415,7 +412,10 @@ data class PlaylistAddVideosScreen(
             }
           }
         } else {
-          LazyColumn(modifier = Modifier.padding(padding)) {
+          LazyColumn(
+            modifier = Modifier.padding(padding),
+            contentPadding = PaddingValues(bottom = bottomClearance),
+          ) {
             items(
               items = sortedFolders,
               key = { it.bucketId },
@@ -469,7 +469,7 @@ data class PlaylistAddVideosScreen(
             columns = GridCells.Fixed(columns),
             state = videoGridState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            contentPadding = itemContentPadding,
             horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
             verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
           ) {
@@ -499,7 +499,7 @@ data class PlaylistAddVideosScreen(
         LazyColumn(
           state = videoListState,
           modifier = Modifier.padding(padding),
-          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+          contentPadding = itemContentPadding,
           verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap),
         ) {
           items(
@@ -610,7 +610,10 @@ private fun NetworkConnectionList(
       )
     }
   } else {
-    LazyColumn(modifier = modifier) {
+    LazyColumn(
+      modifier = modifier,
+      contentPadding = PaddingValues(bottom = LocalNavigationBarHeight.current),
+    ) {
       items(
         items = connectedConnections,
         key = { it.id },

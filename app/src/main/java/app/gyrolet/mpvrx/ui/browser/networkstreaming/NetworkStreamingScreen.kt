@@ -83,7 +83,6 @@ import app.gyrolet.mpvrx.domain.torrent.normalizeTorrentSource
 import app.gyrolet.mpvrx.preferences.NetworkBookmarkPreferences
 import app.gyrolet.mpvrx.preferences.YtdlPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.repository.wyzie.WyzieSearchRepository
 import app.gyrolet.mpvrx.ui.browser.cards.NetworkConnectionCard
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
@@ -103,6 +102,7 @@ import app.gyrolet.mpvrx.ui.torrent.TorrentSelectionScreen
 import app.gyrolet.mpvrx.ui.torrent.TorrentSelectionViewModel
 import app.gyrolet.mpvrx.ui.torrent.loadViewedFileIndices
 import app.gyrolet.mpvrx.ui.torrent.saveViewedFileIndices
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.NavigationPager
 import app.gyrolet.mpvrx.ui.utils.navigateTo
@@ -130,7 +130,7 @@ private enum class NetworkTab(
 }
 
 @Serializable
-object NetworkStreamingScreen : Screen {
+object NetworkStreamingScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {

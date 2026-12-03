@@ -30,9 +30,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +55,7 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.components.LiquidGlassBackdrop
 import app.gyrolet.mpvrx.presentation.components.LiquidGlassEditingBarSurface
 import app.gyrolet.mpvrx.presentation.components.rememberLiquidGlassBackdrop
+import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.NavigationBarState
 import app.gyrolet.mpvrx.ui.icons.AppIcon
 import app.gyrolet.mpvrx.ui.icons.Icon
@@ -65,6 +69,25 @@ internal fun rememberBrowserBottomBarBackdrop(): LiquidGlassBackdrop? {
   val preferences = koinInject<AppearancePreferences>()
   val enabled by preferences.liquidGlassEnabled.collectAsState()
   return rememberLiquidGlassBackdrop().takeIf { enabled }
+}
+
+/** For a Scaffold bottom bar: its measured height reserves the action and overlay space together. */
+@Composable
+internal fun BrowserBottomActionButton(
+  label: String,
+  onClick: () -> Unit,
+) {
+  Surface(
+    modifier =
+      Modifier
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+        .padding(bottom = LocalNavigationBarHeight.current),
+    tonalElevation = 3.dp,
+  ) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+      Text(label)
+    }
+  }
 }
 
 private data class BarLayoutParams(

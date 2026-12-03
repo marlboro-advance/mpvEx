@@ -82,14 +82,16 @@ import app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository
 import app.gyrolet.mpvrx.domain.thumbnail.getArtwork
 import app.gyrolet.mpvrx.preferences.DownloadPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.presentation.components.RemoteImage
+import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
+import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
 import app.gyrolet.mpvrx.ui.browser.states.EmptyState
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.popSafely
 import app.gyrolet.mpvrx.utils.media.MediaUtils
@@ -103,7 +105,7 @@ import app.gyrolet.mpvrx.presentation.components.AppTextField as OutlinedTextFie
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 
 @Serializable
-object DownloadsScreen : Screen {
+object DownloadsScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -153,6 +155,7 @@ object DownloadsScreen : Screen {
       }
 
     Scaffold(
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
       topBar = {
         TopAppBar(
           title = {
@@ -173,7 +176,8 @@ object DownloadsScreen : Screen {
     ) { padding ->
       LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding =
+          PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = LocalNavigationBarHeight.current + 12.dp),
         verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
         item(key = "overview") {

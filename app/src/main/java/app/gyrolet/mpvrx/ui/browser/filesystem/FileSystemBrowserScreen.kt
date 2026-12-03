@@ -125,6 +125,7 @@ import app.gyrolet.mpvrx.ui.securefolder.SecureFolderGateScreen
 import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.ui.tv.focusableWhen
 import app.gyrolet.mpvrx.ui.tv.isTelevision
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.calculateResponsiveGridSpans
 import app.gyrolet.mpvrx.ui.utils.navigateTo
@@ -172,7 +173,7 @@ object FileSystemBrowserRootScreen : app.gyrolet.mpvrx.presentation.Screen {
 @Serializable
 data class FileSystemDirectoryScreen(
   val path: String,
-) : app.gyrolet.mpvrx.presentation.Screen {
+) : BottomOverlayAwareScreen {
   @OptIn(ExperimentalPermissionsApi::class)
   @Composable
   override fun Content() {

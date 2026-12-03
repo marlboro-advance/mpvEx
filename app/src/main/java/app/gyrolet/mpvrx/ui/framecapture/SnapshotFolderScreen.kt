@@ -53,9 +53,9 @@ import app.gyrolet.mpvrx.domain.framecapture.FolderWriteResult
 import app.gyrolet.mpvrx.preferences.BrowserPreferences
 import app.gyrolet.mpvrx.preferences.MediaLayoutMode
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
+import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
 import app.gyrolet.mpvrx.ui.browser.selection.SelectionState
 import app.gyrolet.mpvrx.ui.browser.states.EmptyState
 import app.gyrolet.mpvrx.ui.components.InlineSearchBar
@@ -66,6 +66,7 @@ import app.gyrolet.mpvrx.ui.framecapture.dialogs.SnapshotSortDialog
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.theme.wallpaperAwareBackgroundColor
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.popSafely
 import kotlinx.serialization.Serializable
@@ -82,7 +83,7 @@ import org.koin.compose.koinInject
 @Serializable
 data class SnapshotFolderScreen(
   val folderId: Long,
-) : Screen {
+) : BottomOverlayAwareScreen {
   @Composable
   override fun Content() {
     val context = LocalContext.current
@@ -213,6 +214,7 @@ data class SnapshotFolderScreen(
     }
 
     Scaffold(
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
       containerColor = wallpaperAwareBackgroundColor(),
       topBar = {
         when {

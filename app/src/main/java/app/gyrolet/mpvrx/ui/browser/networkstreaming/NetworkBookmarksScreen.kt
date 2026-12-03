@@ -38,12 +38,13 @@ import app.gyrolet.mpvrx.domain.network.NetworkConnection
 import app.gyrolet.mpvrx.preferences.NetworkBookmarkPreferences
 import app.gyrolet.mpvrx.preferences.NetworkFolderBookmark
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.repository.NetworkRepository
+import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
 import app.gyrolet.mpvrx.ui.browser.states.EmptyState
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.popSafely
@@ -156,7 +157,7 @@ private fun BookmarkQuickCard(
 }
 
 @Serializable
-object NetworkBookmarksScreen : Screen {
+object NetworkBookmarksScreen : BottomOverlayAwareScreen {
   @Composable
   override fun Content() {
     val backstack = LocalBackStack.current
@@ -199,7 +200,8 @@ object NetworkBookmarksScreen : Screen {
       } else {
         LazyColumn(
           modifier = Modifier.fillMaxSize().padding(padding),
-          contentPadding = PaddingValues(16.dp),
+          contentPadding =
+            PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = LocalNavigationBarHeight.current + 16.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           items(resolvedBookmarks, key = ResolvedNetworkFolderBookmark::stableKey) { bookmark ->

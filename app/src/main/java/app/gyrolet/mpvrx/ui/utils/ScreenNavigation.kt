@@ -52,8 +52,6 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.NavigationBarState
-import app.gyrolet.mpvrx.ui.browser.filesystem.FileSystemDirectoryScreen
-import app.gyrolet.mpvrx.ui.browser.videolist.VideoListScreen
 import app.gyrolet.mpvrx.ui.player.BackAnimationStyle
 import app.gyrolet.mpvrx.ui.player.LocalInAppMusicSheet
 import app.gyrolet.mpvrx.ui.player.PlayerSheetTransitions
@@ -68,6 +66,9 @@ import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
 internal val LocalCurrentScreen = staticCompositionLocalOf<Screen?> { null }
+
+/** Keeps the viewport full height and accounts for [LocalNavigationBarHeight] in its content and controls. */
+interface BottomOverlayAwareScreen : Screen
 
 private val BackCardFallbackRadius = 24.dp
 private val BackCardElevation = 10.dp
@@ -239,8 +240,7 @@ internal fun ScreenNavDisplay(
         // Inset-aware lists reserve clearance in their scroll content so the page can continue
         // behind the floating mini-player instead of exposing an empty host-background strip.
         val scrollHandlesOverlay =
-          route is VideoListScreen ||
-            route is FileSystemDirectoryScreen ||
+          route is BottomOverlayAwareScreen ||
             route is ScrollableSettingsScreen ||
             route is app.gyrolet.mpvrx.ui.preferences.LuaScriptEditorScreen
         val insetByHost =

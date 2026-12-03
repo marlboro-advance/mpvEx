@@ -18,6 +18,9 @@ These notes are written in plain English and focus on what changed for real use.
 - **Faster local browsing:** Folder, Tree, and Library show playable files before optional metadata
   finishes loading. Tree View and the hidden-folder picker can reach deeply nested `.nomedia` and
   dot folders without changing which folders are allowed by your hidden-folder settings.
+- **Browsing with the mini player:** Folders, playlists, snapshots, network lists, downloads, the
+  Secure Folder, and file pickers no longer cut off early. The last item and selection actions stay
+  reachable above the mini player.
 - **Folder emblems:** Common folders such as Download, Camera, Movies, Screenshots, WhatsApp,
   Telegram, and Instagram show a faint icon on their folder art. Folders with a custom icon keep it.
 - **More accurate folder counts:** Tree View counts videos that are on storage but not yet indexed by

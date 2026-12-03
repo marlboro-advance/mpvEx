@@ -11,17 +11,14 @@ package app.gyrolet.mpvrx.ui.securefolder
 
 import android.app.Application
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,10 +39,11 @@ import app.gyrolet.mpvrx.domain.media.model.VideoFolder
 import app.gyrolet.mpvrx.preferences.BrowserPreferences
 import app.gyrolet.mpvrx.preferences.SecureFolderPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
+import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.cards.FolderCard
 import app.gyrolet.mpvrx.ui.browser.cards.VideoCard
 import app.gyrolet.mpvrx.ui.browser.cards.rememberVideoCardUiConfig
+import app.gyrolet.mpvrx.ui.browser.components.BrowserBottomActionButton
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
 import app.gyrolet.mpvrx.ui.browser.dialogs.FolderSortDialog
 import app.gyrolet.mpvrx.ui.browser.dialogs.VideoSortDialog
@@ -54,6 +52,7 @@ import app.gyrolet.mpvrx.ui.browser.selection.rememberSelectionManager
 import app.gyrolet.mpvrx.ui.browser.states.EmptyState
 import app.gyrolet.mpvrx.ui.browser.videolist.VideoListViewModel
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.popSafely
 import app.gyrolet.mpvrx.utils.sort.SortUtils
@@ -71,7 +70,7 @@ import app.gyrolet.mpvrx.ui.components.AppToast as Toast
  * existing [SecureConfirmDialog] / [SecureFolderProgressDialog] flow.
  */
 @Serializable
-data object SecureFolderAddFilesScreen : Screen {
+data object SecureFolderAddFilesScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
   @Composable
   override fun Content() {
@@ -182,6 +181,9 @@ data object SecureFolderAddFilesScreen : Screen {
       }
     }
 
+    val selectedCount = selectionManager?.selectedCount ?: 0
+    val contentPadding = PaddingValues(bottom = if (selectedCount > 0) 0.dp else LocalNavigationBarHeight.current)
+
     Scaffold(
       topBar = {
         if (folder == null) {
@@ -210,20 +212,12 @@ data object SecureFolderAddFilesScreen : Screen {
         }
       },
       bottomBar = {
-        val selectedCount = selectionManager?.selectedCount ?: 0
         if (selectedCount > 0) {
-          Surface(tonalElevation = 3.dp) {
-            Button(
-              onClick = {
-                if (secureFolderPreferences.dontAskBeforeMove.get()) {
-                  addSelectedToSecureFolder()
-                } else {
-                  confirmOpen = true
-                }
-              },
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-            ) {
-              Text(stringResource(R.string.secure_folder_add_files_button, selectedCount))
+          BrowserBottomActionButton(stringResource(R.string.secure_folder_add_files_button, selectedCount)) {
+            if (secureFolderPreferences.dontAskBeforeMove.get()) {
+              addSelectedToSecureFolder()
+            } else {
+              confirmOpen = true
             }
           }
         }
@@ -238,7 +232,10 @@ data object SecureFolderAddFilesScreen : Screen {
             modifier = Modifier.padding(padding),
           )
         } else {
-          LazyColumn(modifier = Modifier.padding(padding)) {
+          LazyColumn(
+            modifier = Modifier.padding(padding),
+            contentPadding = contentPadding,
+          ) {
             items(
               items = sortedFolders,
               key = { it.bucketId },
@@ -264,6 +261,7 @@ data object SecureFolderAddFilesScreen : Screen {
         LazyColumn(
           state = videoListState,
           modifier = Modifier.padding(padding),
+          contentPadding = contentPadding,
         ) {
           items(
             items = sortedVideos,

@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.gyrolet.mpvrx.R
@@ -83,10 +84,11 @@ import app.gyrolet.mpvrx.preferences.MediaLayoutMode
 import app.gyrolet.mpvrx.preferences.PlaylistSortType
 import app.gyrolet.mpvrx.preferences.SortOrder
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.presentation.components.captureLiquidGlassBackdrop
 import app.gyrolet.mpvrx.presentation.components.pullrefresh.PullRefreshBox
 import app.gyrolet.mpvrx.repository.NetworkProbeResult
+import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
+import app.gyrolet.mpvrx.ui.browser.NavigationBarState
 import app.gyrolet.mpvrx.ui.browser.cards.M3UVideoCard
 import app.gyrolet.mpvrx.ui.browser.cards.MediaSelectionGridGap
 import app.gyrolet.mpvrx.ui.browser.cards.MediaSelectionListGap
@@ -113,6 +115,7 @@ import app.gyrolet.mpvrx.ui.player.PlayerActivity
 import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.ui.tv.TvReorderButtons
 import app.gyrolet.mpvrx.ui.tv.isTelevision
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.dragElevation
 import app.gyrolet.mpvrx.ui.utils.navigateTo
@@ -149,7 +152,7 @@ import app.gyrolet.mpvrx.ui.utils.NavigationBackHandler as BackHandler
 @Serializable
 data class PlaylistDetailScreen(
   val playlistId: Int,
-) : Screen {
+) : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -455,6 +458,8 @@ data class PlaylistDetailScreen(
       app.gyrolet.mpvrx.ui.browser.components
         .rememberBrowserBottomBarBackdrop()
     val showFloatingBottomBar = selectionManager.isInSelectionMode && !isReorderMode
+    val bottomOverlayClearance = LocalNavigationBarHeight.current
+    val controlsClearance = if (showFloatingBottomBar) maxOf(NavigationBarState.selectionBarClearance, 80.dp) else 80.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
       Scaffold(
@@ -755,6 +760,7 @@ data class PlaylistDetailScreen(
                     selectionManager.handleLongClick(item)
                   },
                   listState = listState,
+                  bottomClearance = bottomOverlayClearance + controlsClearance,
                   modifier =
                     Modifier.weight(1f).fillMaxWidth().onSizeChanged {
                       contentWidthDp =
@@ -831,7 +837,7 @@ data class PlaylistDetailScreen(
               ),
             targetOffsetY = { it },
           ),
-        modifier = Modifier.align(Alignment.BottomCenter),
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomOverlayClearance),
       ) {
         val allSelectedBookmarked = selectedItems.isNotEmpty() && selectedItems.all { it.playlistItem.isFavorite }
         val bookmarkLabel =
@@ -911,6 +917,7 @@ private fun PlaylistVideoListContent(
   onVideoItemClick: (PlaylistVideoItem) -> Unit,
   onVideoItemLongClick: (PlaylistVideoItem) -> Unit,
   listState: androidx.compose.foundation.lazy.LazyListState,
+  bottomClearance: Dp,
   modifier: Modifier = Modifier,
   isM3uPlaylist: Boolean = false,
   isAudio: Boolean = false,
@@ -935,7 +942,6 @@ private fun PlaylistVideoListContent(
   val showLocation by viewPreferences.showLocation.collectAsState()
   val showCategory by viewPreferences.showCategory.collectAsState()
   val showStreamDetails by viewPreferences.showStreamDetails.collectAsState()
-  val bottomClearance = app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight.current + 80.dp
   val tapThumbnailToSelect by gesturePreferences.tapThumbnailToSelect.collectAsState()
   val showSubtitleIndicator by viewPreferences.showSubtitleIndicator.collectAsState()
   val unlimitedNameLines by viewPreferences.unlimitedNameLines.collectAsState()
@@ -1286,7 +1292,7 @@ private fun PlaylistVideoListContent(
           val scrollbarModifier =
             Modifier
               .align(Alignment.CenterEnd)
-              .padding(vertical = 6.dp)
+              .padding(top = 6.dp, bottom = LocalNavigationBarHeight.current + 6.dp)
               .graphicsLayer { alpha = scrollbarAlpha }
           val labelForIndex: (Int) -> String? = { index ->
             fastScrollGlyph(videoItems.getOrNull(index)?.video?.displayName)

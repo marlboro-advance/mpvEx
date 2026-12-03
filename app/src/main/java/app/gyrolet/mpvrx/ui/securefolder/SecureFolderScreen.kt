@@ -56,7 +56,7 @@ import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.BrowserPreferences
 import app.gyrolet.mpvrx.preferences.MediaLayoutMode
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.Screen
+import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.cards.VideoCard
 import app.gyrolet.mpvrx.ui.browser.cards.VideoCardUiConfig
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
@@ -67,6 +67,7 @@ import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
 import app.gyrolet.mpvrx.ui.browser.states.EmptyState
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.utils.BottomOverlayAwareScreen
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.popSafely
@@ -85,7 +86,7 @@ import kotlin.math.roundToInt
  * for bulk restore/delete, plus overflow-menu actions to hide/unhide the entry point and change PIN.
  */
 @Serializable
-data object SecureFolderScreen : Screen {
+data object SecureFolderScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -239,6 +240,7 @@ data object SecureFolderScreen : Screen {
       }
     }
 
+    val bottomClearance = LocalNavigationBarHeight.current
     Scaffold(
       contentWindowInsets = FabPlacement.scaffoldInsets(),
       topBar = {
@@ -276,7 +278,10 @@ data object SecureFolderScreen : Screen {
         )
       },
       snackbarHost = {
-        SnackbarHost(snackbarHostState) { data ->
+        SnackbarHost(
+          snackbarHostState,
+          modifier = Modifier.padding(bottom = if (isInSelectionMode) bottomClearance else 0.dp),
+        ) { data ->
           Snackbar(snackbarData = data)
         }
       },
@@ -355,7 +360,7 @@ data object SecureFolderScreen : Screen {
                 LazyVerticalGrid(
                   columns = GridCells.Fixed(videoGridColumns),
                   state = gridState,
-                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
+                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottomClearance + 16.dp),
                   horizontalArrangement = Arrangement.spacedBy(2.dp),
                   verticalArrangement = Arrangement.spacedBy(2.dp),
                   modifier = Modifier.fillMaxSize(),
@@ -408,7 +413,7 @@ data object SecureFolderScreen : Screen {
                     modifier =
                       Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 2.dp, top = 6.dp, bottom = 6.dp)
+                        .padding(end = 2.dp, top = 6.dp, bottom = bottomClearance + 6.dp)
                         .graphicsLayer { alpha = scrollbarAlpha },
                   )
                 }
@@ -417,7 +422,7 @@ data object SecureFolderScreen : Screen {
               Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                   state = listState,
-                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
+                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottomClearance + 16.dp),
                   modifier = Modifier.fillMaxSize(),
                 ) {
                   items(sortedSecureMediaVideos, key = { it.first.id }) { (entity, video) ->
@@ -465,7 +470,7 @@ data object SecureFolderScreen : Screen {
                     modifier =
                       Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 2.dp, top = 6.dp, bottom = 6.dp)
+                        .padding(end = 2.dp, top = 6.dp, bottom = bottomClearance + 6.dp)
                         .graphicsLayer { alpha = scrollbarAlpha },
                   )
                 }
