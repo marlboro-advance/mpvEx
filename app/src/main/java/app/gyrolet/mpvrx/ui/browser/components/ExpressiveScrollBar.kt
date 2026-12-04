@@ -313,6 +313,9 @@ fun ExpressiveScrollBar(
     animationSpec = tween(durationMillis = 200),
     label = "expressive_scroll_icon_alpha",
   )
+  // Fades are drawn through graphicsLayer; composition only needs to know when they finish.
+  val scrollbarFaded by remember { derivedStateOf { visibilityAlpha <= 0.01f } }
+  val iconVisible by remember { derivedStateOf { iconAlpha > 0f } }
 
   LaunchedEffect(sourceIsScrolling, isInteracting, autoHideDelayMillis) {
     if (sourceIsScrolling || isInteracting) {
@@ -605,9 +608,10 @@ fun ExpressiveScrollBar(
       animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
       label = "expressive_scroll_label_slide",
     )
+    val dragLabelVisible by remember { derivedStateOf { dragLabelAlpha > 0f } }
 
     val indicatorPath = remember { Path() }
-    val inputEnabled = shouldShowScrollbar || visibilityAlpha > 0.01f
+    val inputEnabled = shouldShowScrollbar || !scrollbarFaded
 
     Box(
       modifier =
@@ -720,7 +724,7 @@ fun ExpressiveScrollBar(
         drawPath(path = indicatorPath, color = primaryColor)
       }
 
-      if (iconAlpha > 0f) {
+      if (iconVisible) {
         Box(
           modifier =
             Modifier
@@ -752,7 +756,7 @@ fun ExpressiveScrollBar(
       }
 
       val displayedDragLabel = activeDragLabel ?: retainedDragLabel
-      if (dragLabelAlpha > 0f && !displayedDragLabel.isNullOrBlank()) {
+      if (dragLabelVisible && !displayedDragLabel.isNullOrBlank()) {
         Surface(
           modifier =
             Modifier

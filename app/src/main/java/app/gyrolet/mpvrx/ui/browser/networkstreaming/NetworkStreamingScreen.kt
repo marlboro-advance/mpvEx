@@ -848,7 +848,7 @@ private fun LocalNetworkContent(
         )
       }
     } else {
-      items(connections, key = { it.id }) { connection ->
+      items(connections, key = { it.id }, contentType = { "connection" }) { connection ->
         val status = connectionStatuses[connection.id]
         NetworkConnectionCard(
           connection = connection,

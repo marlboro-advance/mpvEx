@@ -49,6 +49,13 @@ These notes are written in plain English and focus on what changed for real use.
   player sheets, the blur on nearby lyrics lines, and expand arrows now only redraw while they
   animate instead of rebuilding their part of the screen every frame. The playlist sheet redraws
   only the tracks that changed.
+- **Smoother everyday screens:** Lyrics, the lyrics editor, the lyric line under the music controls,
+  the audiobook chapter list, and the audio waveform follow playback without rebuilding the whole
+  screen on every position update. Scrolling no longer rebuilds the navigation bar while its labels
+  slide away, and swiping album art or changing tracks redraws only what moves. Long lists such as
+  downloads, snapshots, fonts, and Jellyfin libraries reuse rows of the same kind. Copy, move, and
+  Secure Folder progress updates about 20 times a second instead of after every 8 KB, so the screen
+  behind the progress dialog stays responsive.
 
 ## 3.2.0 — Playback
 

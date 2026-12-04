@@ -245,8 +245,14 @@ object DownloadsScreen : BottomOverlayAwareScreen {
           val activeYtdlp = matchingYtdlp.filter { category.matches(it) }
           val count = activeDownloads.size + activeYtdlp.size
           if (count == 0) continue
-          item(key = "header_$category") { SectionHeader(stringResource(category.label), count) }
-          itemsIndexed(activeYtdlp, key = { _, job -> "ytdlp_${job.id}" }) { index, job ->
+          item(key = "header_$category", contentType = "section_header") {
+            SectionHeader(stringResource(category.label), count)
+          }
+          itemsIndexed(
+            activeYtdlp,
+            key = { _, job -> "ytdlp_${job.id}" },
+            contentType = { _, _ -> "ytdlp_job" },
+          ) { index, job ->
             YtdlpJobRow(
               job = job,
               shape = rememberConnectedShape(index, count, ConnectedLayout.Vertical),
@@ -255,7 +261,11 @@ object DownloadsScreen : BottomOverlayAwareScreen {
               onRemove = { ytdlpEngine.remove(job.id) },
             )
           }
-          itemsIndexed(activeDownloads, key = { _, download -> "dl_${download.id}" }) { index, download ->
+          itemsIndexed(
+            activeDownloads,
+            key = { _, download -> "dl_${download.id}" },
+            contentType = { _, _ -> "active_download" },
+          ) { index, download ->
             ActiveDownloadRow(
               download = download,
               shape = rememberConnectedShape(index + activeYtdlp.size, count, ConnectedLayout.Vertical),
@@ -272,8 +282,13 @@ object DownloadsScreen : BottomOverlayAwareScreen {
         if (completedDownloads.isNotEmpty() || completedYtdlp.isNotEmpty()) {
           item(
             key = "completed_header",
+            contentType = "section_header",
           ) { SectionHeader(stringResource(R.string.downloads_completed_section), completedCount) }
-          itemsIndexed(completedYtdlp, key = { _, job -> "ytdlp_done_${job.id}" }) { index, job ->
+          itemsIndexed(
+            completedYtdlp,
+            key = { _, job -> "ytdlp_done_${job.id}" },
+            contentType = { _, _ -> "completed" },
+          ) { index, job ->
             CompletedRow(
               title = job.title,
               shape = rememberConnectedShape(index, completedCount, ConnectedLayout.Vertical),
@@ -291,7 +306,11 @@ object DownloadsScreen : BottomOverlayAwareScreen {
               },
             )
           }
-          itemsIndexed(completedDownloads, key = { _, download -> "dl_done_${download.id}" }) { index, download ->
+          itemsIndexed(
+            completedDownloads,
+            key = { _, download -> "dl_done_${download.id}" },
+            contentType = { _, _ -> "completed" },
+          ) { index, download ->
             CompletedRow(
               title = download.displayTitle,
               shape = rememberConnectedShape(index + completedYtdlp.size, completedCount, ConnectedLayout.Vertical),

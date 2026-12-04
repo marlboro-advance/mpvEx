@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object CopyPasteOps {
   private const val TAG = "CopyPasteOps"
   private const val BUFFER_SIZE = 8 * 1024 // 8KB buffer for file operations
+  private const val PROGRESS_PUBLISH_INTERVAL_NANOS = 50_000_000L
   private const val MAX_FILENAME_ATTEMPTS = 1000
 
   // ============================================================================
@@ -83,6 +84,8 @@ object CopyPasteOps {
 
   private val _operationProgress = MutableStateFlow(FileOperationProgress())
   val operationProgress: StateFlow<FileOperationProgress> = _operationProgress.asStateFlow()
+
+  @Volatile private var lastProgressPublishNanos = 0L
 
   private val isCancelled = AtomicBoolean(false)
 
@@ -1139,10 +1142,21 @@ object CopyPasteOps {
     bytesProcessed: Long,
     totalBytes: Long,
   ) {
+    // Copies report every buffer. Publishing each one allocated a snapshot per 8 KB and recomposed
+    // the screens observing it every frame; a new or finished file still shows at once.
+    val published = _operationProgress.value
+    val now = System.nanoTime()
+    if (currentFileIndex == published.currentFileIndex &&
+      (currentFileProgress < 1f || published.currentFileProgress >= 1f) &&
+      now - lastProgressPublishNanos < PROGRESS_PUBLISH_INTERVAL_NANOS
+    ) {
+      return
+    }
+    lastProgressPublishNanos = now
     val overallProgress = if (totalBytes > 0) bytesProcessed.toFloat() / totalBytes else 0f
 
     _operationProgress.value =
-      _operationProgress.value.copy(
+      published.copy(
         currentFile = currentFile,
         currentFileIndex = currentFileIndex,
         totalFiles = totalFiles,

@@ -115,6 +115,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -899,17 +900,18 @@ private fun CoverArtCardImage(
 }
 
 private fun Modifier.artworkHeaderVignette(
-  surfaceColor: Color,
+  surfaceColor: () -> Color,
   height: Dp,
 ): Modifier =
   drawWithCache {
+    val color = surfaceColor()
     val shade =
       Brush.verticalGradient(
-        0f to surfaceColor.copy(alpha = 0.26f),
-        0.25f to surfaceColor.copy(alpha = 0.22f),
-        0.5f to surfaceColor.copy(alpha = 0.13f),
-        0.75f to surfaceColor.copy(alpha = 0.04f),
-        1f to surfaceColor.copy(alpha = 0f),
+        0f to color.copy(alpha = 0.26f),
+        0.25f to color.copy(alpha = 0.22f),
+        0.5f to color.copy(alpha = 0.13f),
+        0.75f to color.copy(alpha = 0.04f),
+        1f to color.copy(alpha = 0f),
         endY = height.toPx().coerceAtMost(size.height),
       )
     onDrawWithContent {
@@ -1634,16 +1636,20 @@ fun AudioPlayerControls(
       darkMode == DarkMode.Dark ||
       (darkMode == DarkMode.System && systemDark)
   val immersiveHeaderContentColor = if (useLightImmersiveHeaderContent) Color.White else Color.Black
-  val immersiveSurface by animateColorAsState(
-    targetValue =
-      if (showImmersiveArtwork) {
-        Color(ColorUtils.blendARGB(colorScheme.surface.toArgb(), artworkPalette.primary, 0.10f))
-      } else {
-        colorScheme.surface
-      },
-    animationSpec = tween(durationMillis = if (AppMotion.playerReducedMotion()) 0 else 380),
-    label = "immersive_artwork_surface",
-  )
+  val immersiveSurfaceTarget =
+    if (showImmersiveArtwork) {
+      Color(ColorUtils.blendARGB(colorScheme.surface.toArgb(), artworkPalette.primary, 0.10f))
+    } else {
+      colorScheme.surface
+    }
+  // Read only while drawing so the fade on each track change does not recompose the whole player.
+  val immersiveSurface =
+    animateColorAsState(
+      targetValue = immersiveSurfaceTarget,
+      animationSpec = tween(durationMillis = if (AppMotion.playerReducedMotion()) 0 else 380),
+      label = "immersive_artwork_surface",
+    )
+  val immersiveSurfaceColor = { immersiveSurface.value }
   val artworkRevision by koinInject<app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository>()
     .cacheRevision
     .collectAsState()
@@ -1681,13 +1687,13 @@ fun AudioPlayerControls(
           Modifier.playerSheetAnchor(
             destination = PlayerSheetDestination.FULL,
             mediaId = currentItem?.stableId,
-            backgroundColor = immersiveSurface,
+            backgroundColor = immersiveSurfaceTarget,
           )
         } else {
           Modifier
         },
       ).then(modifier)
-      .background(immersiveSurface)
+      .drawBehind { drawRect(immersiveSurface.value) }
       .drawWithCache {
         if (ambientModeEnabled &&
           (animatedAmbientTop != Color.Transparent || animatedAmbientBottom != Color.Transparent)
@@ -1770,7 +1776,7 @@ fun AudioPlayerControls(
         Modifier
           .fillMaxWidth()
           .height(headerFadeHeight)
-          .artworkHeaderVignette(immersiveSurface, headerFadeHeight),
+          .artworkHeaderVignette(immersiveSurfaceColor, headerFadeHeight),
       )
     }
     BoxWithConstraints(
@@ -1970,7 +1976,17 @@ fun AudioPlayerControls(
           contentAlignment = Alignment.Center,
         ) {
           val containerWidthPx = constraints.maxWidth.toFloat()
-          val currentOffset = animatableOffsetX.value
+          // The drag offset moves every frame; composition only needs which neighbour is showing.
+          val swipeDirection by remember {
+            derivedStateOf {
+              val offset = animatableOffsetX.value
+              when {
+                offset > 0f -> 1
+                offset < 0f -> -1
+                else -> 0
+              }
+            }
+          }
 
           if (showInPlaceLyrics && !useDualPane) {
             app.gyrolet.mpvrx.ui.player.controls.components.LyricsView(
@@ -2154,13 +2170,13 @@ fun AudioPlayerControls(
                       },
                   contentAlignment = Alignment.Center,
                 ) {
-                  // 1. Previous Cover Art Card (Visible when dragging right -> currentOffset > 0)
-                  if (!showImmersiveArtwork && currentOffset > 0f) {
+                  // 1. Previous Cover Art Card (Visible when dragging right -> swipeDirection > 0)
+                  if (!showImmersiveArtwork && swipeDirection > 0) {
                     Surface(
                       modifier =
                         Modifier
                           .then(coverSize)
-                          .offset { IntOffset((-stride + currentOffset).roundToInt(), 0) }
+                          .offset { IntOffset((-stride + animatableOffsetX.value).roundToInt(), 0) }
                           .clip(coverShape),
                       shape = coverShape,
                       color = Color.Transparent,
@@ -2172,18 +2188,18 @@ fun AudioPlayerControls(
                             it.isNotBlank() && !isLocalArtworkSource(prevItem.originalUri)
                           },
                         contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier.artworkHeaderVignette(immersiveSurface, 120.dp),
+                        modifier = Modifier.artworkHeaderVignette(immersiveSurfaceColor, 120.dp),
                       )
                     }
                   }
 
-                  // 2. Next Cover Art Card (Visible when dragging left -> currentOffset < 0)
-                  if (!showImmersiveArtwork && currentOffset < 0f) {
+                  // 2. Next Cover Art Card (Visible when dragging left -> swipeDirection < 0)
+                  if (!showImmersiveArtwork && swipeDirection < 0) {
                     Surface(
                       modifier =
                         Modifier
                           .then(coverSize)
-                          .offset { IntOffset((stride + currentOffset).roundToInt(), 0) }
+                          .offset { IntOffset((stride + animatableOffsetX.value).roundToInt(), 0) }
                           .clip(coverShape),
                       shape = coverShape,
                       color = Color.Transparent,
@@ -2195,7 +2211,7 @@ fun AudioPlayerControls(
                             it.isNotBlank() && !isLocalArtworkSource(nextItem.originalUri)
                           },
                         contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier.artworkHeaderVignette(immersiveSurface, 120.dp),
+                        modifier = Modifier.artworkHeaderVignette(immersiveSurfaceColor, 120.dp),
                       )
                     }
                   }
@@ -2205,7 +2221,7 @@ fun AudioPlayerControls(
                     modifier =
                       Modifier
                         .then(coverSize)
-                        .offset { IntOffset(currentOffset.roundToInt(), 0) }
+                        .offset { IntOffset(animatableOffsetX.value.roundToInt(), 0) }
                         .clip(coverShape),
                     shape = coverShape,
                     color = Color.Transparent,
@@ -2230,7 +2246,7 @@ fun AudioPlayerControls(
                             motionQuery?.takeIf {
                               activeCoverOverride == null && !showVisualizer && !showInPlaceLyrics
                             },
-                          modifier = Modifier.artworkHeaderVignette(immersiveSurface, 120.dp),
+                          modifier = Modifier.artworkHeaderVignette(immersiveSurfaceColor, 120.dp),
                         )
                       }
 
@@ -2629,15 +2645,17 @@ fun AudioPlayerControls(
         val activeLyrics = lyricsState.lyrics
         val syncedLines = activeLyrics?.synced
         val activeIndex = lyricsState.activeLineIndex
-        val precisePosition by viewModel.precisePosition.collectAsStateWithLifecycle()
+        val precisePosition = viewModel.precisePosition.collectAsStateWithLifecycle()
         val paused by PlaybackSession.propBoolean["pause"].collectAsState()
         val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
 
-        val currentPosMs =
-          remember(precisePosition, lyricsState.syncOffsetMs) {
-            (precisePosition * 1000).toLong() + lyricsState.syncOffsetMs
-          }
-        val smoothPositionMs = rememberSmoothedPositionMs(currentPosMs, paused == false, playbackSpeed ?: 1f)
+        val syncOffsetMs = lyricsState.syncOffsetMs
+        val smoothPositionMs =
+          rememberSmoothedPositionMs(
+            rawPositionMs = { (precisePosition.value * 1000).toLong() + syncOffsetMs },
+            isPlaying = paused == false,
+            speed = playbackSpeed ?: 1f,
+          )
 
         val currentLine = syncedLines?.getOrNull(activeIndex)
         val hasSyncedLyrics = !syncedLines.isNullOrEmpty()
@@ -3770,18 +3788,19 @@ private fun UpNextPlaylistContent(
 
   if (playbackState.currentItem?.audiobook != null) {
     val chapters by viewModel.playbackChapters.collectAsStateWithLifecycle()
-    val filePosition by viewModel.precisePosition.collectAsStateWithLifecycle()
+    val filePosition = viewModel.precisePosition.collectAsStateWithLifecycle()
     val activeBook by app.gyrolet.mpvrx.ui.player.AudiobookPlayback.book
       .collectAsStateWithLifecycle()
     val currentItem = playbackState.currentItem
     val audiobook = activeBook?.takeIf { it.book.id == currentItem?.audiobook?.bookId }
-    val currentChapterIndex by remember(currentItem?.audiobook, chapters, audiobook?.tracks, filePosition) {
+    val currentChapterIndex by remember(currentItem?.audiobook, chapters, audiobook?.tracks) {
       derivedStateOf {
+        val positionSeconds = filePosition.value
         val seconds =
           currentItem?.audiobook?.let { info ->
-            audiobook?.positionInBook(info.trackId, (filePosition * 1000).toLong())?.div(1000f)
+            audiobook?.positionInBook(info.trackId, (positionSeconds * 1000).toLong())?.div(1000f)
           }
-            ?: filePosition
+            ?: positionSeconds
         chapters.indexOfLast { it.start <= seconds }
       }
     }

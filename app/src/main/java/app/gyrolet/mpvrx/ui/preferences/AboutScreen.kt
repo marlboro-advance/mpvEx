@@ -89,9 +89,14 @@ object AboutScreen : ScrollableSettingsScreen {
   override fun Content() {
     val context = LocalContext.current
     val backstack = LocalBackStack.current
-    val packageManager: PackageManager = context.packageManager
-    val packageInfo = packageManager.getPackageInfo(context.packageName, 0)
-    val versionName = packageInfo.versionName?.substringBefore('-') ?: BuildConfig.VERSION_NAME
+    // A binder call to the package manager, and the installed version cannot change while this shows.
+    val versionName =
+      remember(context) {
+        context.packageManager
+          .getPackageInfo(context.packageName, 0)
+          .versionName
+          ?.substringBefore('-') ?: BuildConfig.VERSION_NAME
+      }
     val buildType = BuildConfig.BUILD_TYPE
     val githubRepoUrl = stringResource(R.string.github_repo_url)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)

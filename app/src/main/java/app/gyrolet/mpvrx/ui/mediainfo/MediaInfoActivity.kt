@@ -139,6 +139,9 @@ private val LocalValueDetailRequest =
     error("No value-detail dialog host")
   }
 
+private val ChapterLanguageTag = Regex("^[a-z]{2,3}:")
+private val ChapterLanguageTaggedName = Regex("^[a-z]{2,3}:.*")
+
 class MediaInfoActivity : AppCompatActivity() {
   private val appearancePreferences by inject<AppearancePreferences>()
 
@@ -1544,9 +1547,8 @@ internal object MediaInfoDetails {
                   .trimStart()
                   .let { s ->
                     // Strip "en:" / "und:" / "jpn:" etc. language tag if present at start
-                    val langTagRegex = Regex("^[a-z]{2,3}:")
-                    if (s.matches(Regex("^[a-z]{2,3}:.*"))) {
-                      s.replaceFirst(langTagRegex, "").trimStart()
+                    if (s.matches(ChapterLanguageTaggedName)) {
+                      s.replaceFirst(ChapterLanguageTag, "").trimStart()
                     } else {
                       s
                     }

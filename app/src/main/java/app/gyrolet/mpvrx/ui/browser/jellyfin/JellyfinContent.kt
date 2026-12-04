@@ -911,6 +911,7 @@ fun JellyfinContent(
                     targetValue = if (hasEnoughItems) 1f else 0f,
                     label = "scrollbarAlpha",
                   )
+                  val scrollbarShown by remember { derivedStateOf { scrollbarAlpha > 0.01f } }
 
                   val shouldLoadMore =
                     remember {
@@ -946,7 +947,11 @@ fun JellyfinContent(
                           if (allEpisodes) 4.dp else JellyfinSpacing.ListItemGap,
                         ),
                     ) {
-                      itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                      itemsIndexed(
+                        items,
+                        key = { _, item -> item.id },
+                        contentType = { _, item -> if (allEpisodes || item.type == "Episode") "episode" else "item" },
+                      ) { index, item ->
                         uiState.activeServer?.let { server ->
                           if (allEpisodes || item.type == "Episode") {
                             JellyfinEpisodeCard(
@@ -1015,7 +1020,7 @@ fun JellyfinContent(
                       }
                     }
 
-                    if (hasEnoughItems && scrollbarAlpha > 0.01f) {
+                    if (hasEnoughItems && scrollbarShown) {
                       ExpressiveScrollBar(
                         listState = listState,
                         dragLabelProvider = { index ->
@@ -1039,6 +1044,7 @@ fun JellyfinContent(
                     targetValue = if (hasEnoughItems) 1f else 0f,
                     label = "scrollbarAlpha",
                   )
+                  val scrollbarShown by remember { derivedStateOf { scrollbarAlpha > 0.01f } }
 
                   val shouldLoadMore =
                     remember {
@@ -1073,7 +1079,11 @@ fun JellyfinContent(
                       verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
                       horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
                     ) {
-                      items(count = items.size, key = { index -> items[index].id }) { index ->
+                      items(
+                        count = items.size,
+                        key = { index -> items[index].id },
+                        contentType = { "poster" },
+                      ) { index ->
                         val item = items[index]
                         uiState.activeServer?.let { server ->
                           JellyfinPosterCard(
@@ -1116,7 +1126,7 @@ fun JellyfinContent(
                       }
                     }
 
-                    if (hasEnoughItems && scrollbarAlpha > 0.01f) {
+                    if (hasEnoughItems && scrollbarShown) {
                       ExpressiveScrollBar(
                         gridState = gridState,
                         dragLabelProvider = { index ->

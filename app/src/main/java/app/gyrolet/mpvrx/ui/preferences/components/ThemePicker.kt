@@ -100,7 +100,7 @@ fun ThemePicker(
       contentPadding = PaddingValues(horizontal = 12.dp),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      items(AppTheme.entries, key = { it.name }) { theme ->
+      items(AppTheme.entries, key = { it.name }, contentType = { "theme" }) { theme ->
         val isSelected = selectedCustomThemeName.isBlank() && theme == currentTheme
         ThemePreviewCard(
           label = stringResource(theme.titleRes),
@@ -123,7 +123,7 @@ fun ThemePicker(
       item(key = "add_custom_theme") {
         AddCustomThemeCard(onClick = onAddCustomTheme)
       }
-      items(customThemes, key = { "custom_${it.name}" }) { theme ->
+      items(customThemes, key = { "custom_${it.name}" }, contentType = { "custom_theme" }) { theme ->
         val isSelected = theme.name == selectedCustomThemeName
         ThemePreviewCard(
           label = theme.name,

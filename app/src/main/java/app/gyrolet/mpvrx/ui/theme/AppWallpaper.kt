@@ -225,10 +225,11 @@ fun WallpaperImage(
 ) {
   val safeBlur = blurRadius.coerceIn(0f, MAX_WALLPAPER_BLUR_DP)
   val safeAlpha = imageAlpha.coerceIn(0f, 1f)
+  val image = remember(bitmap) { bitmap.asImageBitmap() }
   Box(modifier = modifier.clipToBounds()) {
     if (scaleMode == WallpaperScaleMode.Fit) {
       Image(
-        bitmap = bitmap.asImageBitmap(),
+        bitmap = image,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier =
@@ -242,7 +243,7 @@ fun WallpaperImage(
       )
     }
     Image(
-      bitmap = bitmap.asImageBitmap(),
+      bitmap = image,
       contentDescription = null,
       contentScale = if (scaleMode == WallpaperScaleMode.Fit) ContentScale.Fit else ContentScale.Crop,
       modifier =

@@ -528,7 +528,6 @@ private fun IconBuilder(
         modifier = Modifier.fillMaxWidth().selectableGroup(),
       ) { page ->
         val background = backgrounds[page]
-        val distance = abs(page - pager.currentPage - pager.currentPageOffsetFraction).coerceAtMost(2f)
         val label = stringResource(background.label)
         val selected = !customBackground && background == pending.background
         Box(
@@ -536,6 +535,8 @@ private fun IconBuilder(
             Modifier
               .fillMaxWidth()
               .graphicsLayer {
+                // Read the scroll position while drawing so paging does not recompose every swatch.
+                val distance = abs(page - pager.currentPage - pager.currentPageOffsetFraction).coerceAtMost(2f)
                 val factor = if (reduceMotion) 1f else 1f - 0.18f * distance
                 scaleX = factor
                 scaleY = factor

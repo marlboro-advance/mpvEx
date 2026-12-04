@@ -67,6 +67,7 @@ class SecureFolderRepository(
   companion object {
     private const val TAG = "SecureFolderRepository"
     private const val BUFFER_SIZE = 8 * 1024 // 8KB, matches CopyPasteOps
+    private const val PROGRESS_PUBLISH_INTERVAL_NANOS = 50_000_000L
     private const val SECURE_DIR_NAME = "secure_media"
     private const val MAX_FILENAME_ATTEMPTS = 1000
   }
@@ -96,6 +97,8 @@ class SecureFolderRepository(
 
   private val _progress = MutableStateFlow(SecureOperationProgress())
   val progress: StateFlow<SecureOperationProgress> = _progress.asStateFlow()
+
+  @Volatile private var lastProgressPublishNanos = 0L
 
   private val isCancelled = AtomicBoolean(false)
 
@@ -911,9 +914,20 @@ class SecureFolderRepository(
     bytesProcessed: Long,
     totalBytes: Long,
   ) {
+    // Copies report every 8 KB buffer; publish at a rate the progress dialog can show, and at once
+    // when a file starts or finishes.
+    val published = _progress.value
+    val now = System.nanoTime()
+    if (currentFileIndex == published.currentFileIndex &&
+      (currentFileProgress < 1f || published.currentFileProgress >= 1f) &&
+      now - lastProgressPublishNanos < PROGRESS_PUBLISH_INTERVAL_NANOS
+    ) {
+      return
+    }
+    lastProgressPublishNanos = now
     val overall = if (totalBytes > 0) bytesProcessed.toFloat() / totalBytes else 0f
     _progress.value =
-      _progress.value.copy(
+      published.copy(
         currentFile = currentFile,
         currentFileIndex = currentFileIndex,
         totalFiles = totalFiles,
