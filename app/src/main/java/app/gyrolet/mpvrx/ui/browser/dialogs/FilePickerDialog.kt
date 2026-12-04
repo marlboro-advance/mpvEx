@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +72,7 @@ import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
+import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.ui.tv.TvPickerStorage
 import app.gyrolet.mpvrx.ui.tv.tryRequestFocus
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
@@ -323,6 +325,7 @@ internal fun FilePickerDialog(
   val focusSystem = embeddedTvPicker && showStorageRoot && !focusGrant && onSystemPickerRequest != null
   val shape = RoundedCornerShape(12.dp)
 
+  val listStartsAtSheetHeader = showStorageRoot && !embeddedTvPicker
   AppPickerSheet(
     onDismissRequest = onDismiss,
     title =
@@ -335,6 +338,7 @@ internal fun FilePickerDialog(
     scrollContent = false,
     fixedHeight = true,
     embeddedTvPicker = embeddedTvPicker,
+    contentTopPadding = if (listStartsAtSheetHeader) 0.dp else MaterialTheme.spacing.smaller,
     headerActions = {
       if (!embeddedTvPicker) {
         NavigationButtons(
@@ -491,6 +495,7 @@ internal fun FilePickerDialog(
         LazyColumn(
           state = listState,
           modifier = Modifier.fillMaxWidth().weight(1f),
+          contentPadding = PaddingValues(top = if (listStartsAtSheetHeader) MaterialTheme.spacing.smaller else 0.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           if (showStorageRoot && tvStorage != null) {

@@ -31,10 +31,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.ui.theme.AppMotion
 import app.gyrolet.mpvrx.ui.theme.LocalMotionPolicy
 import app.gyrolet.mpvrx.ui.theme.MotionPolicy
+import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.ui.tv.TvSafeArea
 
 /**
@@ -43,6 +45,7 @@ import app.gyrolet.mpvrx.ui.tv.TvSafeArea
  *
  * Storage browsers use [fixedHeight] to fill the responsive viewport and keep navigation and
  * footer actions stationary as paths change. Short pickers wrap their content.
+ * Set [contentTopPadding] to zero when a caller-owned list supplies its own top padding.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -59,6 +62,7 @@ fun AppPickerSheet(
   usePlayerSheet: Boolean = false,
   fixedHeight: Boolean = false,
   embeddedTvPicker: Boolean = false,
+  contentTopPadding: Dp = MaterialTheme.spacing.smaller,
   content: @Composable () -> Unit,
 ) {
   val reducedMotion = AppMotion.playerReducedMotion()
@@ -83,7 +87,9 @@ fun AppPickerSheet(
           )
         }
 
-        Spacer(Modifier.height(8.dp))
+        if (!scrollContent && contentTopPadding > 0.dp) {
+          Spacer(Modifier.height(contentTopPadding))
+        }
 
         Column(
           modifier =
@@ -91,7 +97,13 @@ fun AppPickerSheet(
               .fillMaxWidth()
               .weight(1f, fill = fixedHeight)
               .padding(horizontal = 16.dp)
-              .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+              .then(
+                if (scrollContent) {
+                  Modifier.verticalScroll(rememberScrollState()).padding(top = contentTopPadding)
+                } else {
+                  Modifier
+                },
+              ),
         ) {
           content()
         }

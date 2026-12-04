@@ -349,7 +349,7 @@ fun SubtitlesSheet(
   ) {
     LazyColumn(
       modifier = modifier.fillMaxWidth(),
-      contentPadding = PaddingValues(bottom = 8.dp),
+      contentPadding = PaddingValues(vertical = 8.dp),
     ) {
       item(key = "subtitle_actions") {
         AddTrackRow(

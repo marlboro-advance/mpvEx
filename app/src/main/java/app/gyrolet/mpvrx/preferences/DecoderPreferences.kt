@@ -25,7 +25,7 @@ class DecoderPreferences(
 
   /** vo=mediacodec_embed: MediaCodec draws every video straight to the screen, without mpv's renderer. */
   val mediaCodecEmbed = preferenceStore.getBoolean("mediacodec_embed", false)
-  val gpuNext = preferenceStore.getBoolean("gpu_next")
+  val gpuNext = preferenceStore.getBoolean("gpu_next", true)
   val useVulkan = preferenceStore.getBoolean("use_vulkan", false)
   val hdrScreenOutput = preferenceStore.getBoolean("hdr_screen_output", false)
   val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.defaultMode)

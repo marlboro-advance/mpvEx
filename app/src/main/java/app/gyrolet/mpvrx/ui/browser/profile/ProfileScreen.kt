@@ -1361,7 +1361,7 @@ private fun RecentVideoActionsSheet(
     title = video.displayName,
     leadingIcon = Icons.RoundedFilled.History,
   ) {
-    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
       SheetAction(
         Icons.RoundedFilled.PlayArrow,
         stringResource(R.string.ui_play),

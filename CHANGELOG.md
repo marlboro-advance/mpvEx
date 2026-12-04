@@ -4,6 +4,8 @@ These notes are written in plain English and focus on what changed for real use.
 
 ## Unreleased
 
+- **Video renderer:** `gpu-next` is on by default when no renderer preference has been saved.
+  Vulkan remains opt-in.
 - **FTP browsing:** Folders with square brackets now show their contents, and files with special
   characters in their names can be opened from those folders.
 - **Startup stability:** Fixed a crash while checking for updates that was reported with the Coral

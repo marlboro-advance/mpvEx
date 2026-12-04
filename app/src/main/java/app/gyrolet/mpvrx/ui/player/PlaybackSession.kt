@@ -2802,6 +2802,14 @@ object PlaybackSession : MPVLib.EventObserver {
       runCatching { block(LockedPropertyReader) }.getOrNull()
     }
 
+  /** The queue item [generation] loaded, or null once that load is superseded. */
+  internal fun loadedItem(generation: Long): PlaybackItem? =
+    withReadyCore(null) {
+      loadedPlaybackItem.takeIf {
+        generation > 0L && loadedGeneration == generation && _state.value.generation == generation
+      }
+    }
+
   internal interface PropertyReader {
     fun int(property: String): Int?
 

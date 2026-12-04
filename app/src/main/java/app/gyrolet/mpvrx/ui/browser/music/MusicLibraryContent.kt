@@ -2693,7 +2693,7 @@ private fun AlbumDetailSheet(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 8.dp),
+          .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
       val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
       val playingUri = sessionState.currentItem?.originalUri
@@ -2703,6 +2703,7 @@ private fun AlbumDetailSheet(
           Modifier
             .fillMaxWidth()
             .weight(1f, fill = false),
+        contentPadding = PaddingValues(top = 8.dp),
       ) {
         items(songs, key = { it.id }) { song ->
           val isPlaying =
@@ -2752,7 +2753,7 @@ private fun ArtistDetailSheet(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 8.dp),
+          .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
       val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
       val playingUri = sessionState.currentItem?.originalUri
@@ -2762,6 +2763,7 @@ private fun ArtistDetailSheet(
           Modifier
             .fillMaxWidth()
             .weight(1f, fill = false),
+        contentPadding = PaddingValues(top = 8.dp),
       ) {
         items(songs, key = { it.id }) { song ->
           val isPlaying =

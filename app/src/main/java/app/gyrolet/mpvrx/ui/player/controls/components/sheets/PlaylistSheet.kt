@@ -386,11 +386,14 @@ fun PlaylistSheet(
     swipeOffset = swipeOffset,
     useFrostedGlass = true,
   ) {
+    val horizontalPadding = if (isListMode) 0.dp else MaterialTheme.spacing.medium
     Column(
       modifier =
         modifier.padding(
-          vertical = MaterialTheme.spacing.smaller,
-          horizontal = if (!isListMode) MaterialTheme.spacing.medium else 0.dp,
+          start = horizontalPadding,
+          top = if (isListMode) 0.dp else MaterialTheme.spacing.smaller,
+          end = horizontalPadding,
+          bottom = MaterialTheme.spacing.smaller,
         ),
     ) {
       // Conditional rendering based on view mode
@@ -442,7 +445,7 @@ fun PlaylistSheet(
         LazyColumn(
           state = lazyListState,
           modifier = Modifier.fillMaxWidth(),
-          contentPadding = PaddingValues(bottom = 16.dp),
+          contentPadding = PaddingValues(top = MaterialTheme.spacing.smaller, bottom = 16.dp),
           verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
         ) {
           items(displayPlaylist.size, key = { index -> displayPlaylist[index].queueEntryId }) { index ->

@@ -48,6 +48,7 @@ import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.fontFamilyForText
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
+import app.gyrolet.mpvrx.ui.theme.spacing
 
 data class AudioPropertyItem(
   val label: String,
@@ -82,7 +83,7 @@ fun AudioPropertiesSheet(
           Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+            .padding(start = 20.dp, top = MaterialTheme.spacing.smaller, end = 20.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
         if (showHeader) {
