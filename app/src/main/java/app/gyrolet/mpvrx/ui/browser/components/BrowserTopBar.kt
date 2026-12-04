@@ -90,6 +90,28 @@ import app.gyrolet.mpvrx.presentation.components.AppDropdownMenu as DropdownMenu
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 
+internal val BrowserHeaderCornerRadius = 20.dp
+internal val BrowserHeaderShape =
+  RoundedCornerShape(bottomStart = BrowserHeaderCornerRadius, bottomEnd = BrowserHeaderCornerRadius)
+
+@Composable
+internal fun browserHeaderColor(): Color =
+  when {
+    LocalAppWallpaperActive.current -> Color.Transparent
+    MaterialTheme.colorScheme.background == Color.Black -> Color.Black
+    else -> MaterialTheme.colorScheme.surfaceContainer
+  }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun browserTopBarColors(containerColor: Color = browserHeaderColor()): TopAppBarColors =
+  TopAppBarDefaults.topAppBarColors(
+    containerColor = containerColor,
+    titleContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
+    navigationIconContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
+    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
+  )
+
 private fun Modifier.browserTopBarFocus(enabled: Boolean = true): Modifier =
   tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.06f)
 
@@ -188,9 +210,11 @@ fun BrowserTopBar(
 ) {
   val reducedMotion = AppMotion.shouldReduceMotion()
   val haptics = rememberAppHaptics()
+  val toolbarColors = colors ?: browserTopBarColors()
+  val contentColors = toolbarColors.copy(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
   AnimatedContent(
     targetState = isInSelectionMode,
-    modifier = modifier,
+    modifier = modifier.background(toolbarColors.containerColor, BrowserHeaderShape),
     transitionSpec = {
       val enter = fadeIn(tween(if (reducedMotion) 0 else 180))
       val exit = fadeOut(tween(if (reducedMotion) 0 else 100))
@@ -238,7 +262,7 @@ fun BrowserTopBar(
         onRestore = onRestoreClick,
         modifier = toolbarModifier,
         useRemoveIcon = useRemoveIcon,
-        colors = colors,
+        colors = contentColors,
         additionalActions = additionalActions,
       )
     } else {
@@ -256,7 +280,7 @@ fun BrowserTopBar(
         modifier = toolbarModifier,
         onTitleLongPress = onTitleLongPress,
         onTitleDoubleTap = onTitleDoubleTap,
-        colors = colors,
+        colors = contentColors,
         forceHeadlineSmall = forceHeadlineSmall,
         customTitle = customTitle,
       )
@@ -283,12 +307,11 @@ private fun NormalTopBar(
   modifier: Modifier = Modifier,
   onTitleLongPress: (() -> Unit)?,
   onTitleDoubleTap: (() -> Unit)? = null,
-  colors: TopAppBarColors? = null,
+  colors: TopAppBarColors,
   forceHeadlineSmall: Boolean = false,
   customTitle: (@Composable () -> Unit)? = null,
 ) {
   val preferences = koinInject<AppearancePreferences>()
-  val wallpaperActive = LocalAppWallpaperActive.current
   val darkMode by preferences.darkMode.collectAsState()
   val darkTheme = isSystemInDarkTheme()
   val themeTransition = LocalThemeTransitionState.current
@@ -342,20 +365,7 @@ private fun NormalTopBar(
   )
 
   TopAppBar(
-    colors =
-      colors ?: TopAppBarDefaults.topAppBarColors(
-        containerColor =
-          if (wallpaperActive) {
-            Color.Transparent
-          } else if (MaterialTheme.colorScheme.background == Color.Black) {
-            Color.Black
-          } else {
-            MaterialTheme.colorScheme.surfaceContainer
-          },
-        titleContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        navigationIconContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
-      ),
+    colors = colors,
     title = {
       if (customTitle != null) {
         customTitle()
@@ -537,7 +547,7 @@ private fun SelectionTopBar(
   useRemoveIcon: Boolean = false,
   onMoveToSecure: (() -> Unit)? = null,
   onRestore: (() -> Unit)? = null,
-  colors: TopAppBarColors? = null,
+  colors: TopAppBarColors,
   additionalActions: @Composable RowScope.() -> Unit = { },
 ) {
   var showDropdown by remember { mutableStateOf(false) }
@@ -548,20 +558,7 @@ private fun SelectionTopBar(
   val selectionActionCount = listOfNotNull(onSelectAll, onInvertSelection).size + 1
 
   TopAppBar(
-    colors =
-      colors ?: TopAppBarDefaults.topAppBarColors(
-        containerColor =
-          if (wallpaperActive) {
-            Color.Transparent
-          } else if (MaterialTheme.colorScheme.background == Color.Black) {
-            Color.Black
-          } else {
-            MaterialTheme.colorScheme.surfaceContainer
-          },
-        titleContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        navigationIconContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
-        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
-      ),
+    colors = colors,
     title = {
       Box {
         Row(
@@ -800,9 +797,6 @@ private fun SelectionTopBar(
         }
       }
     },
-    modifier =
-      modifier.clip(
-        RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 28.dp, bottomEnd = 28.dp),
-      ),
+    modifier = modifier,
   )
 }

@@ -61,7 +61,11 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.repository.JellyfinRepository
 import app.gyrolet.mpvrx.repository.NavidromeRepository
 import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
+import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderCornerRadius
+import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderShape
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
+import app.gyrolet.mpvrx.ui.browser.components.browserHeaderColor
+import app.gyrolet.mpvrx.ui.browser.components.browserTopBarColors
 import app.gyrolet.mpvrx.ui.browser.dialogs.MusicSortDialog
 import app.gyrolet.mpvrx.ui.browser.music.MusicSortField
 import app.gyrolet.mpvrx.ui.browser.music.SharedMusicTrackListItem
@@ -149,15 +153,6 @@ fun NavidromeContent(
     }
   }
 
-  val headerContainerColor =
-    if (app.gyrolet.mpvrx.ui.theme.LocalAppWallpaperActive.current) {
-      Color.Transparent
-    } else if (MaterialTheme.colorScheme.background == Color.Black) {
-      Color.Black
-    } else {
-      MaterialTheme.colorScheme.surfaceContainer
-    }
-
   Column(
     modifier =
       modifier
@@ -169,10 +164,7 @@ fun NavidromeContent(
   ) {
     // Top Bar Container
     Column(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .background(headerContainerColor),
+      modifier = Modifier.fillMaxWidth().background(browserHeaderColor(), BrowserHeaderShape),
     ) {
       if (isSearching) {
         Column(
@@ -216,6 +208,7 @@ fun NavidromeContent(
         }
       } else {
         BrowserTopBar(
+          colors = browserTopBarColors(containerColor = Color.Transparent),
           title =
             if (isMusicOnlyMode) {
               stringResource(R.string.ui_music)
@@ -278,7 +271,7 @@ fun NavidromeContent(
             )
           }
         }
-        HorizontalDivider()
+        HorizontalDivider(Modifier.padding(horizontal = BrowserHeaderCornerRadius))
       }
     }
 

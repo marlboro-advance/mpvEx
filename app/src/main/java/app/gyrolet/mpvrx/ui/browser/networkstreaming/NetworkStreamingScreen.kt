@@ -85,7 +85,11 @@ import app.gyrolet.mpvrx.preferences.YtdlPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.repository.wyzie.WyzieSearchRepository
 import app.gyrolet.mpvrx.ui.browser.cards.NetworkConnectionCard
+import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderCornerRadius
+import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderShape
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
+import app.gyrolet.mpvrx.ui.browser.components.browserHeaderColor
+import app.gyrolet.mpvrx.ui.browser.components.browserTopBarColors
 import app.gyrolet.mpvrx.ui.browser.dialogs.AddConnectionSheet
 import app.gyrolet.mpvrx.ui.browser.dialogs.EditConnectionSheet
 import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
@@ -305,15 +309,6 @@ object NetworkStreamingScreen : BottomOverlayAwareScreen {
 
     val pagerState = rememberPagerState { NetworkTab.entries.size }
 
-    val headerContainerColor =
-      if (app.gyrolet.mpvrx.ui.theme.LocalAppWallpaperActive.current) {
-        Color.Transparent
-      } else if (MaterialTheme.colorScheme.background == Color.Black) {
-        Color.Black
-      } else {
-        MaterialTheme.colorScheme.surfaceContainer
-      }
-
     Scaffold(
       contentWindowInsets = FabPlacement.scaffoldInsets(),
       containerColor =
@@ -322,10 +317,7 @@ object NetworkStreamingScreen : BottomOverlayAwareScreen {
       modifier = Modifier.fillMaxSize(),
       topBar = {
         Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .background(headerContainerColor),
+          modifier = Modifier.fillMaxWidth().background(browserHeaderColor(), BrowserHeaderShape),
         ) {
           if (isSearching) {
             InlineSearchBar(
@@ -366,6 +358,7 @@ object NetworkStreamingScreen : BottomOverlayAwareScreen {
             Box {
               BrowserTopBar(
                 title = stringResource(R.string.ui_network),
+                colors = browserTopBarColors(containerColor = Color.Transparent),
                 isInSelectionMode = false,
                 selectedCount = 0,
                 totalCount = connections.size + recentLinks.size + allMediaGroups.size + resolvedFolderBookmarks.size,
@@ -435,7 +428,7 @@ object NetworkStreamingScreen : BottomOverlayAwareScreen {
               )
             }
           }
-          HorizontalDivider()
+          HorizontalDivider(Modifier.padding(horizontal = BrowserHeaderCornerRadius))
         }
       },
       floatingActionButton = {

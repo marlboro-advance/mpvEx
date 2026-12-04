@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -51,7 +50,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -67,6 +65,7 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -945,22 +944,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 .align(Alignment.BottomStart),
           ) {
             Box(Modifier.fillMaxWidth()) {
-              // The safe drawing area without the keyboard: the legacy bar leaves while the
-              // keyboard is open, so it stays at the bottom edge instead of rising with it.
-              val legacyBarInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-              // The legacy bar is edge-to-edge, but its controls must stay above the system
-              // navigation area. Paint that bottom inset with the same surface as the bar
-              // so content cannot peek through below it (gesture and 3-button modes).
-              if (legacyNavigationBar) {
-                Spacer(
-                  modifier =
-                    Modifier
-                      .align(Alignment.BottomCenter)
-                      .fillMaxWidth()
-                      .windowInsetsBottomHeight(legacyBarInsets)
-                      .background(NavigationBarDefaults.containerColor),
-                )
-              }
               Box(Modifier.matchParentSize()) {
                 // Haze only runs while its navigation surface is visible.
                 if (progressiveNavigationBlur && !legacyNavigationBar) {
@@ -979,8 +962,11 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(
-                      (if (legacyNavigationBar) legacyBarInsets else WindowInsets.safeDrawing)
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                      if (legacyNavigationBar) {
+                        WindowInsets(0)
+                      } else {
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                      },
                     ).padding(
                       top = 24.dp,
                       bottom = if (legacyNavigationBar) 0.dp else NavigationBarState.floatingBarSpacing,
@@ -1441,28 +1427,41 @@ private fun LegacyMaterialNavigationBar(
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current
-  NavigationBar(
-    windowInsets = WindowInsets(0),
+  val containerColor = NavigationBarDefaults.containerColor
+  val barInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+  // Draw one full-width surface behind the controls and system navigation inset.
+  Box(
     modifier =
-      modifier.onGloballyPositioned { coordinates ->
-        NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
-        NavigationBarState.navigationPillHeight = with(density) { coordinates.size.height.toDp() }
-        NavigationBarState.navbarLeftOffset = with(density) { coordinates.positionInRoot().x.toDp() }
-      },
+      modifier
+        .fillMaxWidth()
+        .background(containerColor, LegacyNavigationBarShape)
+        .windowInsetsPadding(barInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
   ) {
-    visibleTabs.forEach { tab ->
-      NavigationBarItem(
-        selected = tab == selectedTab,
-        onClick = { onTabSelected(tab) },
-        icon = {
-          MainTabIcon(
-            tab = tab,
-            tint = LocalContentColor.current,
-            contentDescription = null,
-          )
+    NavigationBar(
+      containerColor = Color.Transparent,
+      contentColor = contentColorFor(containerColor),
+      windowInsets = WindowInsets(0),
+      modifier =
+        Modifier.onGloballyPositioned { coordinates ->
+          NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
+          NavigationBarState.navigationPillHeight = with(density) { coordinates.size.height.toDp() }
+          NavigationBarState.navbarLeftOffset = with(density) { coordinates.positionInRoot().x.toDp() }
         },
-        label = { Text(mainNavigationLabel(tab)) },
-      )
+    ) {
+      visibleTabs.forEach { tab ->
+        NavigationBarItem(
+          selected = tab == selectedTab,
+          onClick = { onTabSelected(tab) },
+          icon = {
+            MainTabIcon(
+              tab = tab,
+              tint = LocalContentColor.current,
+              contentDescription = null,
+            )
+          },
+          label = { Text(mainNavigationLabel(tab)) },
+        )
+      }
     }
   }
 }
@@ -1508,6 +1507,7 @@ internal fun MainTabIcon(
 }
 
 private val MainNavigationIconSize = 28.dp
+private val LegacyNavigationBarShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val NavigationBarEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val ADJACENT_TAB_WARMUP_DELAY_MS = 2_500L
 private const val ADJACENT_TAB_IDLE_MS = 1_200L

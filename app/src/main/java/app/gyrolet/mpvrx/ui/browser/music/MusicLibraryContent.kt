@@ -123,8 +123,12 @@ import app.gyrolet.mpvrx.ui.browser.cards.mediaCardClickable
 import app.gyrolet.mpvrx.ui.browser.cards.mediaSelectionNeighbors
 import app.gyrolet.mpvrx.ui.browser.cards.rememberMediaSelectionShape
 import app.gyrolet.mpvrx.ui.browser.components.BrowserBottomBar
+import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderCornerRadius
+import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderShape
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
 import app.gyrolet.mpvrx.ui.browser.components.ExpressiveScrollBar
+import app.gyrolet.mpvrx.ui.browser.components.browserHeaderColor
+import app.gyrolet.mpvrx.ui.browser.components.browserTopBarColors
 import app.gyrolet.mpvrx.ui.browser.components.QueueInsertion
 import app.gyrolet.mpvrx.ui.browser.components.addVideosToPlaybackQueue
 import app.gyrolet.mpvrx.ui.browser.components.fastScrollGlyph
@@ -468,18 +472,7 @@ fun MusicLibraryContent(
           .wallpaperAwareBackgroundColor(),
       topBar = {
         Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .background(
-                if (app.gyrolet.mpvrx.ui.theme.LocalAppWallpaperActive.current) {
-                  Color.Transparent
-                } else if (MaterialTheme.colorScheme.background == Color.Black) {
-                  Color.Black
-                } else {
-                  MaterialTheme.colorScheme.surfaceContainer
-                },
-              ),
+          modifier = Modifier.fillMaxWidth().background(browserHeaderColor(), BrowserHeaderShape),
         ) {
           if (isSearchActive) {
             InlineSearchBar(
@@ -524,6 +517,7 @@ fun MusicLibraryContent(
             Box {
               BrowserTopBar(
                 title = stringResource(R.string.ui_music),
+                colors = browserTopBarColors(containerColor = Color.Transparent),
                 isInSelectionMode = activeSelectionManager.isInSelectionMode,
                 selectedCount = activeSelectionManager.selectedCount,
                 totalCount = totalCount,
@@ -658,7 +652,7 @@ fun MusicLibraryContent(
               )
             }
           }
-          HorizontalDivider()
+          HorizontalDivider(Modifier.padding(horizontal = BrowserHeaderCornerRadius))
         }
       },
       floatingActionButton = {
