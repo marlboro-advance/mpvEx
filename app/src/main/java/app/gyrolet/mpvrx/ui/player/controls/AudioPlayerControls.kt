@@ -220,6 +220,7 @@ import app.gyrolet.mpvrx.ui.player.visualizer.AudioSpectrumAnalyzer
 import app.gyrolet.mpvrx.ui.player.visualizer.BlobOverlay
 import app.gyrolet.mpvrx.ui.player.visualizer.CuboidOverlay
 import app.gyrolet.mpvrx.ui.player.visualizer.GalaxyOverlay
+import app.gyrolet.mpvrx.ui.player.visualizer.MpvPcmCapture
 import app.gyrolet.mpvrx.ui.player.visualizer.ParticleOverlay
 import app.gyrolet.mpvrx.ui.player.visualizer.VisualizerPalette
 import app.gyrolet.mpvrx.ui.player.visualizer.rememberAudioVisualizerFeatures
@@ -780,6 +781,8 @@ private fun AudioSpectrumCaptureEffect(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val analyzerActive = remember(features) { AtomicBoolean(false) }
+  // FongMi's mpv hands its decoded audio to the visualizers, which then need no microphone access.
+  val readsMpvAudio = MpvPcmCapture.isSupported
   var hasRecordPermission by remember(context) {
     mutableStateOf(
       ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -796,13 +799,13 @@ private fun AudioSpectrumCaptureEffect(
       PackageManager.PERMISSION_GRANTED
   }
 
-  // Opening the player never asks. Only turning the visualizer on asks, once per tap; without
-  // the permission the visualizer simply stays still.
+  // Opening the player never asks. Only turning the visualizer on asks, once per tap, and only when
+  // it records the output; without the permission the visualizer simply stays still.
   var visualizerWasOn by remember { mutableStateOf(visualizerOn) }
   LaunchedEffect(visualizerOn) {
     hasRecordPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
-    if (visualizerOn && !visualizerWasOn && !hasRecordPermission) {
+    if (visualizerOn && !visualizerWasOn && !hasRecordPermission && !readsMpvAudio) {
       recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     visualizerWasOn = visualizerOn
@@ -827,7 +830,8 @@ private fun AudioSpectrumCaptureEffect(
   }
 
   DisposableEffect(enabled, hasRecordPermission, features, isLifecycleStarted) {
-    val analyzer = if (enabled && hasRecordPermission && isLifecycleStarted) AudioSpectrumAnalyzer(features) else null
+    val canCapture = readsMpvAudio || hasRecordPermission
+    val analyzer = if (enabled && canCapture && isLifecycleStarted) AudioSpectrumAnalyzer(features) else null
     val job =
       scope.launch(Dispatchers.Default) {
         while (isActive && analyzer != null) {
@@ -841,7 +845,7 @@ private fun AudioSpectrumCaptureEffect(
     onDispose {
       job.cancel()
       analyzerActive.set(false)
-      analyzer?.stop(resetFeatures = false)
+      analyzer?.close()
     }
   }
 }
