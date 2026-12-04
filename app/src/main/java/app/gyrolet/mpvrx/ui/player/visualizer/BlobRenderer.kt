@@ -31,7 +31,8 @@ internal class BlobRenderer(
 ) : VsyncRenderer {
   private val audio = AudioFeatures()
   private val audioSmoother = AudioReactiveSmoother()
-  private val wordRipple = WordRipple()
+  private val voice = VoiceMotion()
+  private val stillRipples = FloatArray(VoiceMotion.SLOTS)
 
   private var blobProgram = 0
   private var brightProgram = 0
@@ -75,16 +76,10 @@ internal class BlobRenderer(
   private var uBlobVocal = -1
 
   @Suppress("LocalVariableName")
-  private var uBlobSyllable = -1
-
-  @Suppress("LocalVariableName")
-  private var uBlobVocalTone = -1
-
-  @Suppress("LocalVariableName")
   private var uBlobWordAge = -1
 
   @Suppress("LocalVariableName")
-  private var uBlobWordStrength = -1
+  private var uBlobWordAmp = -1
 
   @Suppress("LocalVariableName")
   private var uBlobColor = -1
@@ -279,7 +274,7 @@ internal class BlobRenderer(
 
   private fun updateSmoothedAudio(deltaSeconds: Float) {
     val smoothed = audioSmoother.update(sourceAudio.scaledFrame(), deltaSeconds)
-    wordRipple.advance(sourceAudio, deltaSeconds)
+    voice.advance(sourceAudio, deltaSeconds)
     audio.energy = smoothed.energy
     audio.subBass = smoothed.subBass
     audio.bass = smoothed.bass
@@ -290,10 +285,6 @@ internal class BlobRenderer(
     audio.centroid = smoothed.centroid
     audio.beat = smoothed.beat
     audio.spectralFlux = smoothed.spectralFlux
-    audio.voice = smoothed.voice
-    audio.vocal = smoothed.vocal
-    audio.syllable = smoothed.syllable
-    audio.vocalTone = smoothed.vocalTone
     audio.active = sourceAudio.active
   }
 
@@ -464,10 +455,10 @@ internal class BlobRenderer(
     }
     val reactiveScale =
       if (reducedMotionEnabled) {
-        1.20f + audio.energy * 0.025f + audio.vocal * 0.008f
+        1.20f + audio.energy * 0.025f + voice.level * 0.008f
       } else {
         1.15f + audio.energy * 0.12f + audio.bass * 0.09f + audio.subBass * 0.06f + audio.beat * 0.06f +
-          audio.vocal * 0.04f
+          voice.level * 0.04f
       }
     val scale = pinchScale * reactiveScale
     Matrix.scaleM(model, 0, scale, scale, scale)
@@ -482,11 +473,12 @@ internal class BlobRenderer(
     val drift = if (reducedMotionEnabled) 0f else (kotlin.math.sin(time * 0.24f) + 1f) * 0.08f
     val spectralMix = (audio.centroid * 0.72f + audio.treble * 0.18f + drift).coerceIn(0f, 1f)
     val beatMix = (audio.beat * 0.68f + audio.spectralFlux * 0.32f).coerceIn(0f, 1f)
-    // The voice tints the blob between the secondary and tertiary colors, by vowel brightness.
-    val voiceMix = (audio.vocal * 0.55f + audio.syllable * 0.30f).coerceIn(0f, 0.75f)
-    val toneR = lerp(secondaryRgb[0], tertiaryRgb[0], audio.vocalTone)
-    val toneG = lerp(secondaryRgb[1], tertiaryRgb[1], audio.vocalTone)
-    val toneB = lerp(secondaryRgb[2], tertiaryRgb[2], audio.vocalTone)
+    // While someone sings or speaks the blob takes the voice's color, between the secondary and
+    // tertiary colors by vowel brightness; words deepen it.
+    val voiceMix = (voice.presence * 0.30f + voice.level * 0.35f + voice.pulse * 0.15f).coerceIn(0f, 0.75f)
+    val toneR = lerp(secondaryRgb[0], tertiaryRgb[0], voice.tone)
+    val toneG = lerp(secondaryRgb[1], tertiaryRgb[1], voice.tone)
+    val toneB = lerp(secondaryRgb[2], tertiaryRgb[2], voice.tone)
     val musicR = lerp(lerp(primaryRgb[0], secondaryRgb[0], spectralMix), tertiaryRgb[0], beatMix)
     val musicG = lerp(lerp(primaryRgb[1], secondaryRgb[1], spectralMix), tertiaryRgb[1], beatMix)
     val musicB = lerp(lerp(primaryRgb[2], secondaryRgb[2], spectralMix), tertiaryRgb[2], beatMix)
@@ -495,7 +487,7 @@ internal class BlobRenderer(
     val targetB = lerp(musicB, toneB, voiceMix)
 
     val colorSpeed =
-      1f - (1f - (0.055f + audio.energy * 0.08f + audio.beat * 0.12f + audio.syllable * 0.10f)).pow(deltaSeconds * 60f)
+      1f - (1f - (0.055f + audio.energy * 0.08f + audio.beat * 0.12f)).pow(deltaSeconds * 60f)
     smoothR += (targetR - smoothR) * colorSpeed
     smoothG += (targetG - smoothG) * colorSpeed
     smoothB += (targetB - smoothB) * colorSpeed
@@ -526,16 +518,14 @@ internal class BlobRenderer(
     GLES30.glUniform1f(uBlobTreble, audio.treble)
     GLES30.glUniform1f(uBlobBeat, audio.beat)
     GLES30.glUniform1f(uBlobFlux, audio.spectralFlux)
-    GLES30.glUniform1f(uBlobVocal, audio.vocal)
-    GLES30.glUniform1f(uBlobSyllable, audio.syllable)
-    GLES30.glUniform1f(uBlobVocalTone, audio.vocalTone)
-    // Reduced motion keeps the voice's color and glow but not its traveling ripple.
-    GLES30.glUniform1f(uBlobWordAge, if (reducedMotionEnabled) WordRipple.IDLE_SECONDS else wordRipple.age)
-    GLES30.glUniform1f(uBlobWordStrength, wordRipple.strength)
+    GLES30.glUniform1f(uBlobVocal, voice.level)
+    GLES30.glUniform4fv(uBlobWordAge, 2, voice.ages, 0)
+    // Reduced motion keeps the voice's color and glow but not its traveling ripples.
+    GLES30.glUniform4fv(uBlobWordAmp, 2, if (reducedMotionEnabled) stillRipples else voice.amplitudes, 0)
     GLES30.glUniform3f(uBlobColor, smoothR, smoothG, smoothB)
     GLES30.glUniform1f(
       uBlobIntensity,
-      0.38f + audio.energy * 0.28f + audio.beat * 0.22f + audio.vocal * 0.16f + audio.syllable * 0.10f,
+      0.38f + audio.energy * 0.28f + audio.beat * 0.22f + voice.level * 0.16f + voice.pulse * 0.10f,
     )
 
     updateSpectrumTexture(sourceAudio.spectrum, sourceAudio.volumeScale)
@@ -588,7 +578,7 @@ internal class BlobRenderer(
     bindTexture(1, bloomA.texture, uCompositeBloom)
     GLES30.glUniform1f(
       uCompositeBloomStrength,
-      0.34f + audio.energy * 0.24f + audio.beat * 0.12f + audio.vocal * 0.10f,
+      0.34f + audio.energy * 0.24f + audio.beat * 0.12f + voice.level * 0.10f,
     )
     GLES30.glUniform1f(uCompositeExposure, 0.82f)
     drawQuad()
@@ -700,10 +690,8 @@ internal class BlobRenderer(
     uBlobBeat = GLES30.glGetUniformLocation(blobProgram, "uBeat")
     uBlobFlux = GLES30.glGetUniformLocation(blobProgram, "uFlux")
     uBlobVocal = GLES30.glGetUniformLocation(blobProgram, "uVocal")
-    uBlobSyllable = GLES30.glGetUniformLocation(blobProgram, "uSyllable")
-    uBlobVocalTone = GLES30.glGetUniformLocation(blobProgram, "uVocalTone")
     uBlobWordAge = GLES30.glGetUniformLocation(blobProgram, "uWordAge")
-    uBlobWordStrength = GLES30.glGetUniformLocation(blobProgram, "uWordStrength")
+    uBlobWordAmp = GLES30.glGetUniformLocation(blobProgram, "uWordAmp")
     uBlobColor = GLES30.glGetUniformLocation(blobProgram, "uColor")
     uBlobIntensity = GLES30.glGetUniformLocation(blobProgram, "uIntensity")
     uSpectrum = GLES30.glGetUniformLocation(blobProgram, "uSpectrum")

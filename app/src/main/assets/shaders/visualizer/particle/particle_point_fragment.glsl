@@ -3,6 +3,7 @@ precision highp float;
 
 in float vGlow;
 in float vHot;
+in float vVoice;
 out vec4 o;
 
 void main() {
@@ -15,6 +16,7 @@ void main() {
   float halo = exp(-distSq * 4.5);
   float glow = vGlow * (core * 0.55 + halo * 0.45) * coverage;
   float hot = vHot * core * coverage;
-  // R carries total light for opacity; G carries core heat for the two-tone theme tint.
-  o = vec4(glow + hot, hot, 0.0, 0.0);
+  // R carries total light for opacity; G carries core heat for the two-tone theme tint; B carries
+  // the light the voice touched, for its color.
+  o = vec4(glow + hot, hot, (glow + hot) * vVoice, 0.0);
 }

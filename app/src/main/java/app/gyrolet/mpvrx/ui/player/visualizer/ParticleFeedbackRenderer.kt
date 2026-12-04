@@ -26,7 +26,7 @@ internal class ParticleFeedbackRenderer(
   private val interaction: VisualizerInteraction,
 ) : VsyncRenderer {
   private val audioSmoother = AudioReactiveSmoother()
-  private val wordRipple = WordRipple()
+  private val voice = VoiceMotion()
 
   @Volatile private var requestedPalette = palette
 
@@ -49,6 +49,7 @@ internal class ParticleFeedbackRenderer(
   private var appliedPalette: VisualizerPalette? = null
   private var primaryRgb = palette.primaryRgb()
   private var secondaryRgb = palette.secondaryRgb()
+  private var tertiaryRgb = palette.tertiaryRgb()
 
   private var subBassSmoothed = 0.08f
   private var bassSmoothed = 0.10f
@@ -60,9 +61,6 @@ internal class ParticleFeedbackRenderer(
   private var fluxSmoothed = 0.05f
   private var beatSmoothed = 0f
   private var lastBeatNanos = 0L
-  private var vocalSmoothed = 0f
-  private var syllableSmoothed = 0f
-  private var vocalToneSmoothed = 0.5f
 
   private var pInit = 0
   private var pSim = 0
@@ -100,10 +98,6 @@ internal class ParticleFeedbackRenderer(
   private var uSimBeat = -1
   private var uSimEnergy = -1
   private var uSimFlux = -1
-  private var uSimVocal = -1
-  private var uSimVocalTone = -1
-  private var uSimWordAge = -1
-  private var uSimWordStrength = -1
 
   private var uPtsState = -1
   private var uPtsSimSize = -1
@@ -114,8 +108,11 @@ internal class ParticleFeedbackRenderer(
   private var uPtsSubBass = -1
   private var uPtsBass = -1
   private var uPtsFlux = -1
+  private var uPtsTime = -1
+  private var uPtsMotion = -1
   private var uPtsVocal = -1
-  private var uPtsSyllable = -1
+  private var uPtsWordAge = -1
+  private var uPtsWordAmp = -1
   private var uPtsBright = -1
   private var uPtsEmission = -1
 
@@ -128,6 +125,7 @@ internal class ParticleFeedbackRenderer(
   private var uCompExposure = -1
   private var uCompPrimaryColor = -1
   private var uCompSecondaryColor = -1
+  private var uCompVoiceColor = -1
 
   private var previousFrameNanos = 0L
   private var elapsedSeconds = 0f
@@ -145,6 +143,7 @@ internal class ParticleFeedbackRenderer(
     if (appliedPalette == palette) return
     primaryRgb = palette.primaryRgb()
     secondaryRgb = palette.secondaryRgb()
+    tertiaryRgb = palette.tertiaryRgb()
     appliedPalette = palette
   }
 
@@ -260,10 +259,6 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1f(uSimBeat, beatSmoothed)
     GLES30.glUniform1f(uSimEnergy, energySmoothed)
     GLES30.glUniform1f(uSimFlux, fluxSmoothed)
-    GLES30.glUniform1f(uSimVocal, vocalSmoothed)
-    GLES30.glUniform1f(uSimVocalTone, vocalToneSmoothed)
-    GLES30.glUniform1f(uSimWordAge, wordRipple.age)
-    GLES30.glUniform1f(uSimWordStrength, wordRipple.strength)
     GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
     simSrc = nextSim
 
@@ -295,8 +290,11 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1f(uPtsSubBass, subBassSmoothed)
     GLES30.glUniform1f(uPtsBass, bassSmoothed)
     GLES30.glUniform1f(uPtsFlux, fluxSmoothed)
-    GLES30.glUniform1f(uPtsVocal, vocalSmoothed)
-    GLES30.glUniform1f(uPtsSyllable, syllableSmoothed)
+    GLES30.glUniform1f(uPtsTime, elapsedSeconds)
+    GLES30.glUniform1f(uPtsMotion, if (reducedMotionEnabled) 0.2f else 1f)
+    GLES30.glUniform1f(uPtsVocal, voice.level)
+    GLES30.glUniform4fv(uPtsWordAge, 2, voice.ages, 0)
+    GLES30.glUniform4fv(uPtsWordAmp, 2, voice.amplitudes, 0)
     GLES30.glUniform1f(uPtsBright, Cfg.BRIGHT * emission)
     GLES30.glUniform1f(uPtsEmission, emission)
     GLES30.glDrawArrays(GLES30.GL_POINTS, 0, Cfg.NUM_PARTICLES)
@@ -328,6 +326,14 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1f(uCompExposure, Cfg.EXPOSURE)
     GLES30.glUniform3f(uCompPrimaryColor, primaryRgb[0], primaryRgb[1], primaryRgb[2])
     GLES30.glUniform3f(uCompSecondaryColor, secondaryRgb[0], secondaryRgb[1], secondaryRgb[2])
+    // The voice's color leans to the secondary color for dark vowels, the tertiary for bright ones.
+    val voiceMix = 0.55f + 0.45f * voice.tone
+    GLES30.glUniform3f(
+      uCompVoiceColor,
+      secondaryRgb[0] + (tertiaryRgb[0] - secondaryRgb[0]) * voiceMix,
+      secondaryRgb[1] + (tertiaryRgb[1] - secondaryRgb[1]) * voiceMix,
+      secondaryRgb[2] + (tertiaryRgb[2] - secondaryRgb[2]) * voiceMix,
+    )
     GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
 
     GLES30.glDisable(GLES30.GL_BLEND)
@@ -339,7 +345,7 @@ internal class ParticleFeedbackRenderer(
     nowSec: Float,
   ) {
     val audio = audioSmoother.update(sourceAudio.scaledFrame(), dt)
-    wordRipple.advance(sourceAudio, dt)
+    voice.advance(sourceAudio, dt, active = sourceAudio.active)
 
     if (sourceAudio.active) {
       val subBassTarget = (audio.subBass * 1.5f).coerceAtMost(1f)
@@ -359,9 +365,6 @@ internal class ParticleFeedbackRenderer(
       highSmoothed = smoothVal(highSmoothed, highTarget, dt, 20f, 7f)
       energySmoothed = smoothVal(energySmoothed, energyTarget, dt, 11f, 4f)
       fluxSmoothed = smoothVal(fluxSmoothed, fluxTarget, dt, 30f, 8f)
-      vocalSmoothed = smoothVal(vocalSmoothed, (audio.vocal * 1.5f).coerceAtMost(1f), dt, 24f, 6f)
-      syllableSmoothed = smoothVal(syllableSmoothed, audio.syllable, dt, 40f, 7f)
-      vocalToneSmoothed = smoothVal(vocalToneSmoothed, audio.vocalTone, dt, 8f, 8f)
 
       // The analyzer is the sole beat authority; the local debounce only edge-detects the ~50ms
       // FFT window during which the shared beat flag stays high.
@@ -380,8 +383,6 @@ internal class ParticleFeedbackRenderer(
       highSmoothed = 0.06f + 0.03f * kotlin.math.sin(nowSec * 1.4f)
       energySmoothed = 0.12f + 0.05f * kotlin.math.sin(nowSec * 0.6f)
       fluxSmoothed = 0.04f + 0.02f * kotlin.math.cos(nowSec * 1.6f)
-      vocalSmoothed = smoothVal(vocalSmoothed, 0f, dt, 24f, 6f)
-      syllableSmoothed = smoothVal(syllableSmoothed, 0f, dt, 40f, 7f)
     }
 
     beatSmoothed *= exp(-dt * 5.5f)
@@ -483,10 +484,6 @@ internal class ParticleFeedbackRenderer(
     uSimBeat = GLES30.glGetUniformLocation(pSim, "uBeat")
     uSimEnergy = GLES30.glGetUniformLocation(pSim, "uEnergy")
     uSimFlux = GLES30.glGetUniformLocation(pSim, "uFlux")
-    uSimVocal = GLES30.glGetUniformLocation(pSim, "uVocal")
-    uSimVocalTone = GLES30.glGetUniformLocation(pSim, "uVocalTone")
-    uSimWordAge = GLES30.glGetUniformLocation(pSim, "uWordAge")
-    uSimWordStrength = GLES30.glGetUniformLocation(pSim, "uWordStrength")
 
     uPtsState = GLES30.glGetUniformLocation(pPts, "uState")
     uPtsSimSize = GLES30.glGetUniformLocation(pPts, "uSimSize")
@@ -497,8 +494,11 @@ internal class ParticleFeedbackRenderer(
     uPtsSubBass = GLES30.glGetUniformLocation(pPts, "uSubBass")
     uPtsBass = GLES30.glGetUniformLocation(pPts, "uBass")
     uPtsFlux = GLES30.glGetUniformLocation(pPts, "uFlux")
+    uPtsTime = GLES30.glGetUniformLocation(pPts, "uTime")
+    uPtsMotion = GLES30.glGetUniformLocation(pPts, "uMotion")
     uPtsVocal = GLES30.glGetUniformLocation(pPts, "uVocal")
-    uPtsSyllable = GLES30.glGetUniformLocation(pPts, "uSyllable")
+    uPtsWordAge = GLES30.glGetUniformLocation(pPts, "uWordAge")
+    uPtsWordAmp = GLES30.glGetUniformLocation(pPts, "uWordAmp")
     uPtsBright = GLES30.glGetUniformLocation(pPts, "uBright")
     uPtsEmission = GLES30.glGetUniformLocation(pPts, "uEmission")
 
@@ -511,5 +511,6 @@ internal class ParticleFeedbackRenderer(
     uCompExposure = GLES30.glGetUniformLocation(pComp, "uExposure")
     uCompPrimaryColor = GLES30.glGetUniformLocation(pComp, "uPrimaryColor")
     uCompSecondaryColor = GLES30.glGetUniformLocation(pComp, "uSecondaryColor")
+    uCompVoiceColor = GLES30.glGetUniformLocation(pComp, "uVoiceColor")
   }
 }

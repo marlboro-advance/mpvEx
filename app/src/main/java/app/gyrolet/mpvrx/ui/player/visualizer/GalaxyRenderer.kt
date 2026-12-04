@@ -32,7 +32,7 @@ internal class GalaxyRenderer(
   reducedMotion: Boolean,
 ) : GLSurfaceView.Renderer {
   private val audioSmoother = AudioReactiveSmoother()
-  private val wordRipple = WordRipple()
+  private val voice = VoiceMotion()
 
   @Volatile private var requestedPalette = palette
 
@@ -95,16 +95,13 @@ internal class GalaxyRenderer(
   private var uVocal = -1
 
   @Suppress("LocalVariableName")
-  private var uSyllable = -1
-
-  @Suppress("LocalVariableName")
   private var uVocalTone = -1
 
   @Suppress("LocalVariableName")
   private var uWordAge = -1
 
   @Suppress("LocalVariableName")
-  private var uWordStrength = -1
+  private var uWordAmp = -1
 
   @Suppress("LocalVariableName")
   private var uViewportHeight = -1
@@ -191,7 +188,7 @@ internal class GalaxyRenderer(
     frameTimeEmaMs += (frameMs - frameTimeEmaMs) * FRAME_TIME_EMA_WEIGHT
 
     val audio = audioSmoother.update(sourceAudio.scaledFrame(), frameMs / MILLISECONDS_PER_SECOND)
-    wordRipple.advance(sourceAudio, frameMs / MILLISECONDS_PER_SECOND)
+    voice.advance(sourceAudio, frameMs / MILLISECONDS_PER_SECOND)
 
     applyPalette(force = false)
     updateAdaptiveDrawCount()
@@ -221,11 +218,10 @@ internal class GalaxyRenderer(
     GLES30.glUniform1f(uTreble, audio.treble)
     GLES30.glUniform1f(uBeat, audio.beat)
     GLES30.glUniform1f(uFlux, audio.spectralFlux)
-    GLES30.glUniform1f(uVocal, audio.vocal)
-    GLES30.glUniform1f(uSyllable, audio.syllable)
-    GLES30.glUniform1f(uVocalTone, audio.vocalTone)
-    GLES30.glUniform1f(uWordAge, wordRipple.age)
-    GLES30.glUniform1f(uWordStrength, wordRipple.strength)
+    GLES30.glUniform1f(uVocal, voice.level)
+    GLES30.glUniform1f(uVocalTone, voice.tone)
+    GLES30.glUniform4fv(uWordAge, 2, voice.ages, 0)
+    GLES30.glUniform4fv(uWordAmp, 2, voice.amplitudes, 0)
     GLES30.glUniform1f(uViewportHeight, surfaceHeight.toFloat())
     GLES30.glUniform1f(uReducedMotion, if (reducedMotionEnabled) 1f else 0f)
     GLES30.glUniform3f(uPrimaryColor, primaryR, primaryG, primaryB)
@@ -252,7 +248,7 @@ internal class GalaxyRenderer(
     Matrix.rotateM(model, 0, automaticRotation, 0f, 0f, 1f)
 
     val fullScale =
-      BASE_SCALE + audio.energy * 0.012f + audio.bass * 0.030f + audio.beat * 0.024f + audio.vocal * 0.010f
+      BASE_SCALE + audio.energy * 0.012f + audio.bass * 0.030f + audio.beat * 0.024f + voice.level * 0.010f
     val reducedScale = BASE_SCALE + audio.energy * 0.005f
     val scale = if (reducedMotionEnabled) reducedScale else fullScale
     Matrix.scaleM(model, 0, scale, scale, scale)
@@ -381,10 +377,9 @@ internal class GalaxyRenderer(
     uBeat = GLES30.glGetUniformLocation(program, "uBeat")
     uFlux = GLES30.glGetUniformLocation(program, "uFlux")
     uVocal = GLES30.glGetUniformLocation(program, "uVocal")
-    uSyllable = GLES30.glGetUniformLocation(program, "uSyllable")
     uVocalTone = GLES30.glGetUniformLocation(program, "uVocalTone")
     uWordAge = GLES30.glGetUniformLocation(program, "uWordAge")
-    uWordStrength = GLES30.glGetUniformLocation(program, "uWordStrength")
+    uWordAmp = GLES30.glGetUniformLocation(program, "uWordAmp")
     uViewportHeight = GLES30.glGetUniformLocation(program, "uViewportHeight")
     uReducedMotion = GLES30.glGetUniformLocation(program, "uReducedMotion")
     uPrimaryColor = GLES30.glGetUniformLocation(program, "uPrimaryColor")

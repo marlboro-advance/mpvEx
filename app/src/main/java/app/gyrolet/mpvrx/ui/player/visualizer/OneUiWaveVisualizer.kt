@@ -63,7 +63,7 @@ internal fun ribbonLiftScale(
 /**
  * One UI 6 media-notification style visualizer: a solid ribbon grows above the elapsed
  * track, breathes with the music, and tapers back into the seekbar at the playhead. The middle
- * ribbon also follows the voice and lifts on every syllable.
+ * ribbon also follows the voice and swells with every word.
  */
 @Composable
 internal fun WaveVisualizerOverlay(
@@ -87,16 +87,16 @@ internal fun WaveVisualizerOverlay(
   var loudness by remember { mutableFloatStateOf(0f) }
   var outputVolume by remember { mutableFloatStateOf(features.volumeScale.coerceIn(0f, 1f)) }
   var beatPulse by remember { mutableFloatStateOf(0f) }
-  var syllablePulse by remember { mutableFloatStateOf(0f) }
+  var voicePulse by remember { mutableFloatStateOf(0f) }
+  // These features are unscaled; the output volume is applied to every ribbon below.
+  val voice = remember { VoiceMotion(volumeScaled = false) }
   LaunchedEffect(isPlaying, isSheetOpen) {
     if (!isPlaying || isSheetOpen) {
       beatPulse = 0f
-      syllablePulse = 0f
       return@LaunchedEffect
     }
     var previous = 0L
     var beatWasActive = false
-    var syllableWasActive = false
 
     fun responsiveLevel(value: Float): Float = sqrt(value.coerceIn(0f, 1f))
 
@@ -104,6 +104,7 @@ internal fun WaveVisualizerOverlay(
       withFrameNanos { now ->
         val dt = if (previous == 0L) 0f else (now - previous) / 1_000_000_000f
         previous = now
+        voice.advance(features, dt)
         val lowTarget =
           responsiveLevel(
             features.subBass * 0.45f +
@@ -118,7 +119,7 @@ internal fun WaveVisualizerOverlay(
               features.mid * 0.45f +
               features.energy * 0.20f +
               features.spectralFlux.coerceIn(0f, 1f) * 0.10f +
-              features.vocal * 0.45f,
+              voice.level * 0.45f,
           )
         val highTarget =
           responsiveLevel(
@@ -154,17 +155,13 @@ internal fun WaveVisualizerOverlay(
           highPhase += 0.22f * outputVolume
         }
         beatWasActive = beatActive
-        syllablePulse *= exp(-7f * dt)
-        val syllableActive = features.syllable >= 0.5f
-        if (syllableActive && !syllableWasActive) {
-          syllablePulse = 1f
-          midPhase += 0.20f * outputVolume
-        }
-        syllableWasActive = syllableActive
+        voicePulse = voice.pulse
         lowPhase +=
           dt * 1.15f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + lowLevel * 0.45f))
+        // Each word hurries the middle ribbon along for a moment instead of jumping its phase.
         midPhase +=
-          dt * 2f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + midLevel * 0.45f))
+          dt * 2f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + midLevel * 0.45f)) +
+          dt * 2.4f * voicePulse * outputVolume
         highPhase +=
           dt * 3.4f * ribbonSpeedMultiplier(outputVolume * (loudness * 0.55f + highLevel * 0.45f))
         frameNanos = now
@@ -272,7 +269,7 @@ internal fun WaveVisualizerOverlay(
       baseLift = 12.dp.toPx(),
       phase = midPhase,
       liftScale = middleLiftScale,
-      beatLift = 3.dp.toPx() * beatImpact + 3.5.dp.toPx() * syllablePulse * outputVolume,
+      beatLift = 3.dp.toPx() * beatImpact + 3.5.dp.toPx() * voicePulse * outputVolume,
     )
     drawRibbon(
       path = highRibbonPath,

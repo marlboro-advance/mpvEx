@@ -15,10 +15,8 @@ uniform float uTreble;
 uniform float uBeat;
 uniform float uFlux;
 uniform float uVocal;
-uniform float uSyllable;
-uniform float uVocalTone;
-uniform float uWordAge;
-uniform float uWordStrength;
+uniform vec4 uWordAge[2];
+uniform vec4 uWordAmp[2];
 uniform sampler2D uSpectrum;
 
 out float vEnergy;
@@ -87,6 +85,13 @@ float snoise(vec3 v) {
     ));
 }
 
+// Every word ripple at distance x from where words start; ripples run on at speed and are width wide.
+float wordRipples(float x, float speed, float width) {
+    vec4 d0 = (x - uWordAge[0] * speed) / width;
+    vec4 d1 = (x - uWordAge[1] * speed) / width;
+    return dot(exp(-d0 * d0), uWordAmp[0]) + dot(exp(-d1 * d1), uWordAmp[1]);
+}
+
 void main() {
     vec3 normal = normalize(aPosition);
 
@@ -104,13 +109,12 @@ void main() {
 
     float reaction = 0.025 + uAudio * 0.52 + uBass * 0.26 + uSubBass * 0.18 + uBeat * 0.16;
 
-    // The voice ripples the surface, finer for bright vowels, and every word sends a ring from the
-    // top of the sphere to the bottom. Drums move the whole body; the voice moves its skin.
-    float voiceDetail = snoise(aPosition * (6.0 + uVocalTone * 7.0) + vec3(0.0, uTime * 1.6, 0.0));
+    // A singing or speaking voice rolls slow swells over the skin, and every word sends a ring from
+    // the top of the sphere to the bottom. Drums move the whole body; the voice moves its skin.
+    float voiceSwell = snoise(aPosition * 2.3 + vec3(0.0, uTime * 0.45, uTime * 0.25));
     float latitude = acos(clamp(normal.y, -1.0, 1.0));
-    float wordDistance = (latitude - uWordAge * 4.2) * 3.0;
-    float wordRing = exp(-wordDistance * wordDistance) * exp(-uWordAge * 2.2) * uWordStrength;
-    float voiceDisplacement = voiceDetail * (uVocal * 0.07 + uSyllable * 0.03) + wordRing * (0.06 + uVocal * 0.06);
+    float rings = wordRipples(latitude, 2.6, 0.42);
+    float voiceDisplacement = voiceSwell * uVocal * 0.075 + rings * 0.08;
 
     float displacement = (slowNoise * 0.75 + detailNoise * 0.25) * reaction + breathing + specDisplacement + shockwave
         + voiceDisplacement;
@@ -118,7 +122,7 @@ void main() {
     vec3 position = aPosition * (1.0 + uSubBass * 0.06 + uBass * 0.09 + uBeat * 0.05) + normal * displacement;
 
     vEnergy = clamp(
-        0.38 + uAudio * 0.82 + abs(detailNoise) * uTreble * 0.42 + uVocal * 0.30 + wordRing * 0.55,
+        0.38 + uAudio * 0.82 + abs(detailNoise) * uTreble * 0.42 + uVocal * 0.30 + rings * 0.55,
         0.0,
         1.6
     );

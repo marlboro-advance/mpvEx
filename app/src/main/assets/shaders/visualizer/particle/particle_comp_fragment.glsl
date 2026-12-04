@@ -2,7 +2,7 @@
 precision highp float;
 uniform highp sampler2D uTrail;
 uniform float uExposure;
-uniform vec3 uPrimaryColor, uSecondaryColor;
+uniform vec3 uPrimaryColor, uSecondaryColor, uVoiceColor;
 in vec2 vUv;
 out vec4 o;
 
@@ -16,6 +16,9 @@ void main() {
     o = vec4(0.0);
     return;
   }
-  // Hot cores shift to the secondary theme color; fading trails keep the primary color.
-  o = vec4(mix(uPrimaryColor, uSecondaryColor, clamp(trail.g * 2.0, 0.0, 1.0)), alpha);
+  // Hot cores shift to the secondary theme color; fading trails keep the primary color; light the
+  // voice touched takes the voice's color.
+  vec3 color = mix(uPrimaryColor, uSecondaryColor, clamp(trail.g * 2.0, 0.0, 1.0));
+  color = mix(color, uVoiceColor, clamp(trail.b / max(trail.r, 0.0001), 0.0, 1.0) * 0.9);
+  o = vec4(color, alpha);
 }

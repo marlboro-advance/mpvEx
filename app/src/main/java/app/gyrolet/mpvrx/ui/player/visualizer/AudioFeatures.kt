@@ -124,12 +124,6 @@ class AudioFeatures {
    */
   fun scaledCentroid(): Float = centroid * volumeScale
 
-  /** Returns the vocal activity scaled by [volumeScale]. */
-  fun scaledVocal(): Float = vocal * volumeScale
-
-  /** Returns the syllable pulse scaled by [volumeScale]. */
-  fun scaledSyllable(): Float = syllable * volumeScale
-
   fun markCaptureReceived() {
     lastCaptureNanos = System.nanoTime()
     active = true
