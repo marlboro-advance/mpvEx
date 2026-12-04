@@ -115,6 +115,12 @@ interface PlaylistDao {
     limit: Int = 2,
   ): Flow<List<PlaylistItemEntity>>
 
+  @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC, id ASC LIMIT :limit")
+  suspend fun getPlaylistPreviewItems(
+    playlistId: Int,
+    limit: Int,
+  ): List<PlaylistItemEntity>
+
   @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC")
   suspend fun getPlaylistItems(playlistId: Int): List<PlaylistItemEntity>
 

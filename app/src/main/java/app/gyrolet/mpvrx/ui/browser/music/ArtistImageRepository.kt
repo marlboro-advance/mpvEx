@@ -27,6 +27,13 @@ object ArtistImageRepository {
   private val inFlight = ConcurrentHashMap<String, Deferred<String?>>()
   private val failedAt = ConcurrentHashMap<String, Long>()
 
+  /** The URL already looked up for [artistName], so a row scrolled back into view starts with it. */
+  fun peekArtistImageUrl(artistName: String): String? {
+    if (artistName.isBlank()) return null
+    val key = artistName.trim().lowercase()
+    return synchronized(cache) { cache.get(key) }
+  }
+
   suspend fun getArtistImageUrl(
     client: OkHttpClient,
     artistName: String,

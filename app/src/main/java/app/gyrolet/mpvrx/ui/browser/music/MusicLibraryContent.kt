@@ -237,6 +237,8 @@ fun MusicLibraryContent(
   val albums by musicViewModel.filteredAlbums.collectAsState()
   val artists by musicViewModel.filteredArtists.collectAsState()
   val playlists by musicViewModel.playlists.collectAsState()
+  // Playlist collages look covers up in the whole library; search and sort only change the songs list.
+  val librarySongs by musicViewModel.songs.collectAsState()
 
   val selectedAlbum by musicViewModel.selectedAlbum.collectAsState()
   val selectedArtist by musicViewModel.selectedArtist.collectAsState()
@@ -864,7 +866,7 @@ fun MusicLibraryContent(
                 MusicTab.PLAYLISTS ->
                   PlaylistsTabContent(
                     playlists = playlists,
-                    songs = songs,
+                    songs = librarySongs,
                     viewMode = viewMode,
                     coverArtSizeDp = coverArtSizeDp.dp,
                     gridCoverArtSizeDp = gridCoverArtSizeDp,
@@ -1352,51 +1354,72 @@ fun LocalAlbumArtImage(
   contentDescription: String?,
   modifier: Modifier = Modifier,
   audioSong: MusicSong? = null,
+  artSize: Dp? = null,
+) {
+  val density = androidx.compose.ui.platform.LocalDensity.current
+  if (artSize != null) {
+    // Rows that fix the art's size skip a subcomposition each while scrolling. The pixel size is
+    // the one those constraints produce, so the same cached thumbnail is found in the first frame.
+    val sizePx = with(density) { artSize.roundToPx().coerceAtLeast(1) }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+      LocalAlbumArtContent(uri, contentDescription, audioSong, sizePx, sizePx)
+    }
+    return
+  }
+  BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+    val widthPx = with(density) { if (maxWidth.value.isFinite()) maxWidth.roundToPx().coerceAtLeast(1) else 256 }
+    val heightPx = with(density) { if (maxHeight.value.isFinite()) maxHeight.roundToPx().coerceAtLeast(1) else 256 }
+    LocalAlbumArtContent(uri, contentDescription, audioSong, widthPx, heightPx)
+  }
+}
+
+@Composable
+private fun LocalAlbumArtContent(
+  uri: Uri?,
+  contentDescription: String?,
+  audioSong: MusicSong?,
+  widthPx: Int,
+  heightPx: Int,
 ) {
   val thumbnailRepository = koinInject<app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository>()
   val revision by thumbnailRepository.cacheRevision.collectAsState()
   val generator by koinInject<BrowserPreferences>().thumbnailGenerator.collectAsState()
   val video = remember(audioSong) { audioSong?.toVideo() }
-  val density = androidx.compose.ui.platform.LocalDensity.current
-  BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
-    val widthPx = with(density) { if (maxWidth.value.isFinite()) maxWidth.roundToPx().coerceAtLeast(1) else 256 }
-    val heightPx = with(density) { if (maxHeight.value.isFinite()) maxHeight.roundToPx().coerceAtLeast(1) else 256 }
-    var retainedBitmap by remember(video, uri, generator, revision) {
-      mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
-    }
-    var bitmap by remember(video, uri, widthPx, heightPx, generator, revision) {
-      mutableStateOf(
-        video?.let { thumbnailRepository.peekThumbnailFromMemory(it, widthPx, heightPx) }?.asImageBitmap()
-          ?: retainedBitmap,
-      )
-    }
-    LaunchedEffect(video, uri, widthPx, heightPx, generator, revision) {
-      val loaded =
-        if (video != null) {
-          thumbnailRepository.getThumbnail(video, widthPx, heightPx)
-        } else {
-          thumbnailRepository.getArtwork(uri?.toString(), widthPx = widthPx, heightPx = heightPx)
-        }
-      bitmap = loaded?.asImageBitmap()
-      retainedBitmap = bitmap
-    }
+  var retainedBitmap by remember(video, uri, generator, revision) {
+    mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+  }
+  var bitmap by remember(video, uri, widthPx, heightPx, generator, revision) {
+    mutableStateOf(
+      video?.let { thumbnailRepository.peekThumbnailFromMemory(it, widthPx, heightPx) }?.asImageBitmap()
+        ?: retainedBitmap,
+    )
+  }
+  LaunchedEffect(video, uri, widthPx, heightPx, generator, revision) {
+    val loaded =
+      if (video != null) {
+        thumbnailRepository.getThumbnail(video, widthPx, heightPx)
+      } else {
+        thumbnailRepository.getArtwork(uri?.toString(), widthPx = widthPx, heightPx = heightPx)
+      }
+    bitmap = loaded?.asImageBitmap()
+    retainedBitmap = bitmap
+  }
 
-    val loaded = bitmap
-    if (loaded != null) {
-      Image(
-        bitmap = loaded,
-        contentDescription = contentDescription,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
-      )
-    } else {
-      Icon(
-        imageVector = Icons.RoundedFilled.Audiotrack,
-        contentDescription = contentDescription,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(24.dp),
-      )
-    }
+  val loaded = bitmap
+  if (loaded != null) {
+    Image(
+      bitmap = loaded,
+      contentDescription = contentDescription,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxSize(),
+    )
+  } else {
+    Icon(
+      imageVector = Icons.RoundedFilled.Audiotrack,
+      contentDescription = contentDescription,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(24.dp),
+    )
   }
 }
 
@@ -1407,7 +1430,7 @@ private fun ArtistAvatarImage(
   iconSize: Dp? = null,
 ) {
   val client = koinInject<OkHttpClient>()
-  var imageUrl by remember(artistName) { mutableStateOf<String?>(null) }
+  var imageUrl by remember(artistName) { mutableStateOf(ArtistImageRepository.peekArtistImageUrl(artistName)) }
 
   LaunchedEffect(artistName) {
     imageUrl = ArtistImageRepository.getArtistImageUrl(client, artistName)
@@ -1957,6 +1980,7 @@ private fun AlbumListCard(
           audioSong = album.artworkSong,
           contentDescription = null,
           modifier = Modifier.fillMaxSize(),
+          artSize = coverArtSizeDp.dp,
         )
         SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(4.dp))
       }
@@ -2554,13 +2578,19 @@ private fun PlaylistsTabContent(
   ) {
     value =
       withContext(Dispatchers.IO) {
+        // One lookup map instead of scanning the whole library for every collage cover.
+        val songsByLocation = HashMap<String, MusicSong>(songs.size * 2)
+        songs.forEach { song ->
+          songsByLocation.putIfAbsent(song.path, song)
+          songsByLocation.putIfAbsent(song.uri.toString(), song)
+        }
+        // A card needs its count and up to four covers, not every row of every playlist.
         playlists.associate { playlist ->
-          val items = playlistRepository.getPlaylistItems(playlist.id)
           val artworkSongs =
-            items.take(4).mapNotNull { item ->
-              songs.firstOrNull { it.path == item.filePath || it.uri.toString() == item.filePath }
-            }
-          playlist.id to Pair(items.size, artworkSongs)
+            playlistRepository
+              .getPlaylistPreviewItems(playlist.id, limit = 4)
+              .mapNotNull { item -> songsByLocation[item.filePath] }
+          playlist.id to Pair(playlistRepository.getPlaylistItemCount(playlist.id), artworkSongs)
         }
       }
   }

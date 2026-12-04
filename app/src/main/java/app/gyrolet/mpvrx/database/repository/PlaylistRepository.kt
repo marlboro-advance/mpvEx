@@ -431,6 +431,11 @@ class PlaylistRepository(
     limit: Int = 2,
   ): Flow<List<PlaylistItemEntity>> = playlistDao.observePlaylistPreviewItems(playlistId, limit)
 
+  suspend fun getPlaylistPreviewItems(
+    playlistId: Int,
+    limit: Int,
+  ): List<PlaylistItemEntity> = playlistDao.getPlaylistPreviewItems(playlistId, limit)
+
   suspend fun getPlaylistItems(playlistId: Int): List<PlaylistItemEntity> = playlistDao.getPlaylistItems(playlistId)
 
   fun observePlaylistItemCount(playlistId: Int): Flow<Int> = playlistDao.observePlaylistItemCount(playlistId)

@@ -149,6 +149,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.palette.graphics.Palette
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.data.artwork.MotionArtworkQuery
@@ -528,6 +529,43 @@ internal fun rememberAudioAlbumArt(
   pathOrUri: String?,
   artworkUri: String? = null,
 ): Bitmap? = rememberAudioPresentationMetadata(pathOrUri, artworkUri)?.artwork
+
+private val QueueRowArtworkSize = 44.dp
+
+/**
+ * Cover for an up-next row. Local tracks load at the row's size through the shared thumbnail
+ * cache: the now-playing loader decodes 960 px covers, about 16 times the memory a row needs,
+ * and a screenful of those pushed the music library's thumbnails out of that cache.
+ */
+@Composable
+private fun rememberQueueRowArtwork(
+  pathOrUri: String,
+  artworkUri: String,
+): Bitmap? {
+  if (!isLocalArtworkSource(pathOrUri)) return rememberAudioAlbumArt(pathOrUri, artworkUri)
+  val context = LocalContext.current
+  val repository = koinInject<app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository>()
+  val revision by repository.cacheRevision.collectAsState()
+  val generator by koinInject<BrowserPreferences>().thumbnailGenerator.collectAsState()
+  val sizePx = with(LocalDensity.current) { QueueRowArtworkSize.roundToPx() }
+  val artwork by produceState<Bitmap?>(null, pathOrUri, artworkUri, sizePx, generator, revision) {
+    value = repository.getArtwork(pathOrUri, widthPx = sizePx)
+    // The now-playing loader's last resort: the item's own local cover. MediaStore album art is
+    // what the thumbnail already shows, and the row draws web covers itself.
+    val explicitCover =
+      artworkUri.takeIf {
+        value == null &&
+          it.isNotBlank() &&
+          !it.startsWith("http://", ignoreCase = true) &&
+          !it.startsWith("https://", ignoreCase = true) &&
+          Uri.parse(it).authority != android.provider.MediaStore.AUTHORITY
+      }
+    if (explicitCover != null) {
+      value = withContext(Dispatchers.IO) { EmbeddedArtworkResolver.decodeArtworkUri(context, explicitCover) }
+    }
+  }
+  return artwork
+}
 
 private fun contrastingVisualizerTone(
   colorArgb: Int,
@@ -1286,12 +1324,15 @@ fun AudioPlayerControls(
   val visualizerFeatures = rememberAudioVisualizerFeatures(isPlaying, volumeScale)
 
   // Hardware buttons, Bluetooth devices and system panels can change STREAM_MUSIC without
-  // going through the player's volume callbacks. Keep the visualizer's gain synchronized.
-  LaunchedEffect(viewModel, isPlaying) {
-    viewModel.syncCurrentVolumeState()
-    while (isPlaying && isActive) {
-      kotlinx.coroutines.delay(200L)
+  // going through the player's volume callbacks. Keep the visualizer's gain synchronized while
+  // the player is on screen; nothing draws that gain during background playback.
+  LaunchedEffect(viewModel, isPlaying, lifecycleOwner) {
+    lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
       viewModel.syncCurrentVolumeState()
+      while (isPlaying && isActive) {
+        kotlinx.coroutines.delay(200L)
+        viewModel.syncCurrentVolumeState()
+      }
     }
   }
 
@@ -4058,7 +4099,7 @@ private fun UpNextPlaylistItemRow(
     }
 
   val itemCoverArt =
-    rememberAudioAlbumArt(
+    rememberQueueRowArtwork(
       pathOrUri = item.path.ifBlank { item.uri.toString() },
       artworkUri = item.tvgLogo,
     )
@@ -4106,7 +4147,7 @@ private fun UpNextPlaylistItemRow(
       }
 
       Surface(
-        modifier = Modifier.size(44.dp),
+        modifier = Modifier.size(QueueRowArtworkSize),
         shape = RoundedCornerShape(10.dp),
         color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
       ) {

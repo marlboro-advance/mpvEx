@@ -98,7 +98,7 @@ class MusicLibraryViewModel :
       playlistRepository.observeAllPlaylists(isAudio = true),
       sortOrder,
     ) { items, order ->
-      val sorted = items.sortedBy { it.name.lowercase() }
+      val sorted = items.sortedByLowercase { it.name }
       if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
     }.flowOn(Dispatchers.Default)
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -177,13 +177,13 @@ class MusicLibraryViewModel :
       }
       val sorted =
         when (field) {
-          MusicSortField.TITLE -> result.sortedBy { it.title.lowercase() }
-          MusicSortField.ARTIST -> result.sortedBy { it.artist.lowercase() }
-          MusicSortField.ALBUM -> result.sortedBy { it.album.lowercase() }
+          MusicSortField.TITLE -> result.sortedByLowercase { it.title }
+          MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
+          MusicSortField.ALBUM -> result.sortedByLowercase { it.album }
           MusicSortField.DURATION -> result.sortedBy { it.durationMs }
           MusicSortField.DATE_ADDED -> result.sortedBy { it.dateAdded }
           MusicSortField.YEAR -> result.sortedBy { it.year }
-          MusicSortField.TRACK_COUNT -> result.sortedBy { it.title.lowercase() }
+          MusicSortField.TRACK_COUNT -> result.sortedByLowercase { it.title }
         }
       if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
     }.flowOn(Dispatchers.Default)
@@ -206,11 +206,11 @@ class MusicLibraryViewModel :
       }
       val sorted =
         when (field) {
-          MusicSortField.TITLE, MusicSortField.ALBUM -> result.sortedBy { it.title.lowercase() }
-          MusicSortField.ARTIST -> result.sortedBy { it.artist.lowercase() }
+          MusicSortField.TITLE, MusicSortField.ALBUM -> result.sortedByLowercase { it.title }
+          MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
           MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
           MusicSortField.YEAR -> result.sortedBy { it.year }
-          else -> result.sortedBy { it.title.lowercase() }
+          else -> result.sortedByLowercase { it.title }
         }
       if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
     }.flowOn(Dispatchers.Default)
@@ -231,7 +231,7 @@ class MusicLibraryViewModel :
       val sorted =
         when (field) {
           MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
-          else -> result.sortedBy { it.name.lowercase() }
+          else -> result.sortedByLowercase { it.name }
         }
       if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
     }.flowOn(Dispatchers.Default)
@@ -325,7 +325,7 @@ class MusicLibraryViewModel :
           albumArtUri = firstSong.albumArtUri,
           artworkSong = firstSong,
         )
-      }.sortedBy { it.title.lowercase() }
+      }.sortedByLowercase { it.title }
 
   private fun buildArtists(songs: List<MusicSong>): List<MusicArtist> =
     songs
@@ -338,7 +338,7 @@ class MusicLibraryViewModel :
           songCount = artistSongs.size,
           albumCount = artistSongs.mapNotNull { it.albumKey }.distinct().size,
         )
-      }.sortedBy { it.name.lowercase() }
+      }.sortedByLowercase { it.name }
 
   fun scanLibrary(context: Context? = null) {
     viewModelScope.launch {
@@ -523,3 +523,11 @@ class MusicLibraryViewModel :
     return result
   }
 }
+
+/**
+ * [sortedBy] a lowercase key, computing each key once. Lowercasing inside the comparator allocated
+ * two strings per comparison, about 2 n log n of them on every search keystroke or library refresh.
+ * Both sorts are stable, so the order is the same.
+ */
+private inline fun <T> List<T>.sortedByLowercase(crossinline key: (T) -> String): List<T> =
+  map { it to key(it).lowercase() }.sortedBy { it.second }.map { it.first }

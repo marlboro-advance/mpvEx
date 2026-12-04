@@ -184,6 +184,7 @@ fun SharedMusicTrackListItem(
               audioSong = audioSong,
               contentDescription = title,
               modifier = Modifier.fillMaxSize(),
+              artSize = itemArtSize,
             )
           }
           else -> {
