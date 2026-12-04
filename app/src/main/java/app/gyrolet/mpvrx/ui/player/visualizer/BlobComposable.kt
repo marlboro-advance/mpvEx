@@ -135,6 +135,9 @@ internal fun rememberAudioVisualizerFeatures(
               features.treble = 0.010f + sin(time * 1.05f) * 0.002f
               features.beat = 0f
               features.centroid = 0.35f
+              features.voice = 0f
+              features.vocal = 0f
+              features.syllable = 0f
               features.active = false
             }
           } else if (!isPlaying) {

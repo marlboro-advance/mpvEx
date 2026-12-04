@@ -78,6 +78,7 @@ vec4 spawn(vec2 fc, float t, float seed){
 
 uniform highp sampler2D uState;
 uniform float uTime, uDt, uSubBass, uBass, uLowMid, uMid, uHighMid, uTreble, uBeat, uEnergy, uFlux;
+uniform float uVocal, uVocalTone, uWordAge, uWordStrength;
 uniform vec3 uPointer; // Aspect-correct position and smoothly released influence.
 uniform float uMotion;
 out vec4 o;
@@ -120,6 +121,15 @@ void main(){
   float r = length(p) + 1e-4;
   float beatForce = (uBeat * 1.4 + uFlux * 0.8);
   v += (p/r) * (beatForce * beatForce) * 0.032 * exp(-r * 2.5);
+
+  /* Voice: every word sends a ring outward through the field like a sound wave, and a singing
+     voice stirs it with eddies that tighten on bright vowels. */
+  float wordDistance = (r - uWordAge * 1.7) * 4.5;
+  float wordWave = exp(-wordDistance * wordDistance) * exp(-uWordAge * 2.0) * uWordStrength;
+  v += (p/r) * wordWave * 0.012;
+  if (uVocal > 0.01) {
+    v += curl(p * (3.0 + uVocalTone * 5.0) + vec2(seed * 2.3, -seed * 1.7), uTime * 0.6) * 0.0011 * uVocal * bandK;
+  }
 
   // Follow input across the viewport; nearby particles curl gently around the pointer.
   // This is a velocity field, so displacement is integrated with the same dt as the music.

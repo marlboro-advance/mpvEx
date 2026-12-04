@@ -8,6 +8,7 @@ uniform vec3 uTertiaryColor;
 in vec3 vStarColorWeights;
 in float vBrightness;
 in float vVerticalPosition;
+in vec2 vVoice;
 out vec4 fragColor;
 
 void main() {
@@ -29,6 +30,8 @@ void main() {
 
     vec3 color = mix(themeColor * 0.85, uTertiaryColor, halo * 0.25);
     color = mix(color, uPrimaryColor, hotCore * 0.55);
+    // Stars a word passes take the voice's color: secondary for dark vowels, tertiary for bright ones.
+    color = mix(color, mix(uSecondaryColor, uTertiaryColor, vVoice.y), vVoice.x * 0.65);
     float bottomFade = smoothstep(0.0, 0.22, vVerticalPosition);
     float alpha = softEdge * clamp(vBrightness * (0.85 + halo * 0.28), 0.0, 1.5) * bottomFade;
     fragColor = vec4(color * vBrightness, alpha);

@@ -22,11 +22,34 @@ internal data class AudioFeatureFrame(
   val centroid: Float,
   val beat: Float,
   val spectralFlux: Float,
+  val voice: Float = 0f,
+  val vocal: Float = 0f,
+  val syllable: Float = 0f,
+  val vocalTone: Float = 0.5f,
 ) {
   companion object {
     val Silence = AudioFeatureFrame(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.35f, 0f, 0f)
   }
 }
+
+/** The volume-scaled features renderers feed to [AudioReactiveSmoother]. */
+internal fun AudioFeatures.scaledFrame(): AudioFeatureFrame =
+  AudioFeatureFrame(
+    energy = scaledEnergy(),
+    subBass = scaledSubBass(),
+    bass = scaledBass(),
+    lowMid = scaledLowMid(),
+    mid = scaledMid(),
+    highMid = scaledHighMid(),
+    treble = scaledTreble(),
+    centroid = scaledCentroid(),
+    beat = scaledBeat(),
+    spectralFlux = scaledSpectralFlux(),
+    voice = voice,
+    vocal = scaledVocal(),
+    syllable = scaledSyllable(),
+    vocalTone = vocalTone,
+  )
 
 /**
  * Converts lower-rate Audio Visualizer callbacks into continuous, frame-rate-independent
@@ -52,6 +75,10 @@ internal class AudioReactiveSmoother {
         centroid = approach(current.centroid, target.centroid, dt, 0.250f, 0.38f),
         beat = approach(current.beat, target.beat, dt, 0.020f, 0.14f),
         spectralFlux = approach(current.spectralFlux, target.spectralFlux, dt, 0.025f, 0.16f),
+        voice = approach(current.voice, target.voice, dt, 0.150f, 0.60f),
+        vocal = approach(current.vocal, target.vocal, dt, 0.025f, 0.16f),
+        syllable = approach(current.syllable, target.syllable, dt, 0.015f, 0.16f),
+        vocalTone = approach(current.vocalTone, target.vocalTone, dt, 0.120f, 0.12f),
       )
     return current
   }
@@ -66,5 +93,37 @@ internal class AudioReactiveSmoother {
     val timeConstant = if (target > current) attackSeconds else releaseSeconds
     val amount = 1f - exp(-dt / timeConstant)
     return (current + (target - current) * amount).coerceIn(0f, 1f)
+  }
+}
+
+/**
+ * Time since the latest syllable, so every word can send a ripple through a visualizer. The
+ * ripple's [strength] is fixed when the syllable starts, from the voice confidence and the volume.
+ */
+internal class WordRipple {
+  var age = IDLE_SECONDS
+    private set
+  var strength = 0f
+    private set
+  private var wasRaised = false
+
+  fun advance(
+    features: AudioFeatures,
+    deltaSeconds: Float,
+  ) {
+    // The analyzer raises the flag for one capture; renderers draw several frames during it.
+    val raised = features.syllable >= 0.5f
+    if (raised && !wasRaised) {
+      age = 0f
+      strength = ((0.55f + 0.45f * features.voice) * features.volumeScale).coerceIn(0f, 1f)
+    } else {
+      age = (age + deltaSeconds.coerceAtLeast(0f)).coerceAtMost(IDLE_SECONDS)
+    }
+    wasRaised = raised
+  }
+
+  companion object {
+    /** Long enough for every ripple to have faded out. */
+    const val IDLE_SECONDS = 10f
   }
 }

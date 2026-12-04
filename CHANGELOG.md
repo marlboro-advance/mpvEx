@@ -4,6 +4,13 @@ These notes are written in plain English and focus on what changed for real use.
 
 ## Unreleased
 
+- **Visualizers react to voices:** Every visualizer now responds to singing and speech as well as
+  the beat. Each word sends a ripple through Blob, Galaxy, and Particle, a ring down the Cuboid
+  tunnel, and a lift through the middle of the wavy seekbar, and Blob and Galaxy shift color with
+  the voice. A solo instrument in the vocal range, such as a lead guitar, can also trigger them.
+- **Free visualizer rotation:** Drag Blob or Galaxy to turn it a full 360 degrees in any direction,
+  including over the top and underneath. With reduced motion on, Blob now follows your drags too;
+  only its automatic spin stays off.
 - **Video renderer:** `gpu-next` is on by default when no renderer preference has been saved.
   Vulkan remains opt-in.
 - **FTP browsing:** Folders with square brackets now show their contents, and files with special

@@ -14,6 +14,11 @@ uniform float uHighMid;
 uniform float uTreble;
 uniform float uBeat;
 uniform float uFlux;
+uniform float uVocal;
+uniform float uSyllable;
+uniform float uVocalTone;
+uniform float uWordAge;
+uniform float uWordStrength;
 uniform sampler2D uSpectrum;
 
 out float vEnergy;
@@ -98,11 +103,25 @@ void main() {
     float shockwave = sin(length(aPosition) * 5.0 - uTime * 6.0) * (uBeat * 0.08 + uFlux * 0.05);
 
     float reaction = 0.025 + uAudio * 0.52 + uBass * 0.26 + uSubBass * 0.18 + uBeat * 0.16;
-    float displacement = (slowNoise * 0.75 + detailNoise * 0.25) * reaction + breathing + specDisplacement + shockwave;
+
+    // The voice ripples the surface, finer for bright vowels, and every word sends a ring from the
+    // top of the sphere to the bottom. Drums move the whole body; the voice moves its skin.
+    float voiceDetail = snoise(aPosition * (6.0 + uVocalTone * 7.0) + vec3(0.0, uTime * 1.6, 0.0));
+    float latitude = acos(clamp(normal.y, -1.0, 1.0));
+    float wordDistance = (latitude - uWordAge * 4.2) * 3.0;
+    float wordRing = exp(-wordDistance * wordDistance) * exp(-uWordAge * 2.2) * uWordStrength;
+    float voiceDisplacement = voiceDetail * (uVocal * 0.07 + uSyllable * 0.03) + wordRing * (0.06 + uVocal * 0.06);
+
+    float displacement = (slowNoise * 0.75 + detailNoise * 0.25) * reaction + breathing + specDisplacement + shockwave
+        + voiceDisplacement;
 
     vec3 position = aPosition * (1.0 + uSubBass * 0.06 + uBass * 0.09 + uBeat * 0.05) + normal * displacement;
 
-    vEnergy = clamp(0.38 + uAudio * 0.82 + abs(detailNoise) * uTreble * 0.42, 0.0, 1.6);
+    vEnergy = clamp(
+        0.38 + uAudio * 0.82 + abs(detailNoise) * uTreble * 0.42 + uVocal * 0.30 + wordRing * 0.55,
+        0.0,
+        1.6
+    );
     vSpectrum = specValue;
     gl_Position = uMvp * vec4(position, 1.0);
 }

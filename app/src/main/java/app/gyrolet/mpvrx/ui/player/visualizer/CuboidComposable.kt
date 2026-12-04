@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.isActive
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -53,6 +55,10 @@ private const val CUBOID_AUDIO_SMOOTHING = 0.65f
 private const val CUBOID_CAPTURE_MAX_AGE_NS = 750_000_000L
 private const val TWO_PI = (Math.PI * 2.0).toFloat()
 private const val COLOR_BUCKETS = 16
+
+// A word's ring starts just ahead of the camera and runs to the far end of the tunnel (depth 2).
+private const val WORD_START_DEPTH = 0.15f
+private const val WORD_DEPTH_PER_SECOND = 1.9f
 
 private data class CuboidRgb(
   val r: Float,
@@ -106,6 +112,15 @@ private class CuboidTunnelState {
   var invertValue = 0f
     private set
 
+  val wordRipple = WordRipple()
+
+  /** Smoothed, volume-scaled vocal activity; speeds the tunnel up while someone sings or speaks. */
+  var vocal = 0f
+    private set
+
+  var vocalTone = 0.5f
+    private set
+
   private var fastR = Random.nextFloat() * TWO_PI
   private var fastG = Random.nextFloat() * TWO_PI
   private var fastB = Random.nextFloat() * TWO_PI
@@ -119,13 +134,24 @@ private class CuboidTunnelState {
   var slowColor = CuboidRgb(0.45f, 0.45f, 0.45f)
     private set
 
-  fun advance(frameScale: Float) {
+  fun advance(
+    frameScale: Float,
+    features: AudioFeatures,
+    audioActive: Boolean,
+  ) {
     val safeScale = frameScale.coerceIn(0f, 3f)
-    interaction.advance(safeScale / 60f)
+    val deltaSeconds = safeScale / 60f
+    interaction.advance(deltaSeconds)
     audioRetention = CUBOID_AUDIO_SMOOTHING.pow(safeScale)
 
+    wordRipple.advance(features, deltaSeconds)
+    val vocalTarget = if (audioActive) features.scaledVocal() else 0f
+    val vocalTime = if (vocalTarget > vocal) 0.03f else 0.18f
+    vocal += (vocalTarget - vocal) * (1f - exp(-deltaSeconds / vocalTime))
+    vocalTone += (features.vocalTone - vocalTone) * (1f - exp(-deltaSeconds / 0.12f))
+
     var wrapped = false
-    val travel = CUBOID_SPEED * safeScale
+    val travel = CUBOID_SPEED * safeScale * (1f + vocal * 0.9f)
     for (ring in rings) {
       if (reverse) {
         ring.z += travel
@@ -186,6 +212,8 @@ internal fun CuboidOverlay(
   val state = remember { CuboidTunnelState() }
   val tones = remember(palette) { palette.toCuboidTones() }
   var frameTick by remember { mutableLongStateOf(0L) }
+  val currentFeatures by rememberUpdatedState(features)
+  val currentIsPlaying by rememberUpdatedState(isPlaying)
 
   LaunchedEffect(isSheetOpen) {
     if (isSheetOpen) return@LaunchedEffect
@@ -199,7 +227,12 @@ internal fun CuboidOverlay(
             (((now - lastFrameNanos) / 1_000_000_000f) * 60f).coerceIn(0f, 3f)
           }
         lastFrameNanos = now
-        state.advance(frameScale)
+        val audioFeatures = currentFeatures
+        state.advance(
+          frameScale = frameScale,
+          features = audioFeatures,
+          audioActive = currentIsPlaying && audioFeatures.hasRecentCapture(CUBOID_CAPTURE_MAX_AGE_NS),
+        )
         frameTick = now
       }
     }
@@ -275,6 +308,12 @@ private fun DrawScope.drawCuboidTunnel(
   val ringCount = state.rings.size
   val stroke = Stroke(width = 1.15f, cap = StrokeCap.Square)
 
+  // Each word pulls a ring of cuboids inward as it runs down the tunnel, in the voice's color.
+  val wordAge = state.wordRipple.age
+  val wordFront = WORD_START_DEPTH + wordAge * WORD_DEPTH_PER_SECOND
+  val wordFade = if (audioActive) exp(-wordAge * 1.2f) * state.wordRipple.strength else 0f
+  val voiceTone = mixCuboidRgb(tones.secondary, tones.tertiary, state.vocalTone)
+
   for (ringIndex in state.rings.indices) {
     val ring = state.rings[ringIndex]
     val back = state.rings.getOrNull(ringIndex - 1)
@@ -293,7 +332,14 @@ private fun DrawScope.drawCuboidTunnel(
       } else {
         mixCuboidRgb(tones.secondary, tones.tertiary, (paletteDepth - 0.5f) * 2f)
       }
-    val ringTone = mixCuboidRgb(paletteTone, tones.primary, state.invertValue / 255f)
+    val wordDistance = (depth - wordFront) * 5f
+    val wordWave = exp(-wordDistance * wordDistance) * wordFade
+    val ringTone =
+      mixCuboidRgb(
+        mixCuboidRgb(paletteTone, tones.primary, state.invertValue / 255f),
+        voiceTone,
+        (wordWave * 0.8f + state.vocal * 0.25f).coerceIn(0f, 0.85f),
+      )
 
     for (bucket in 0 until COLOR_BUCKETS) {
       ring.bucketPaths[bucket].reset()
@@ -306,7 +352,7 @@ private fun DrawScope.drawCuboidTunnel(
       val frequencyTarget =
         if (audioActive) {
           val bin = resolveAudioBin(ring.audioBins[segmentIndex], spectrum.size)
-          spectrum[bin].coerceIn(0f, 1f) * 255f * gain
+          spectrum[bin].coerceIn(0f, 1f) * 255f * gain + wordWave * 150f
         } else {
           0f
         }
