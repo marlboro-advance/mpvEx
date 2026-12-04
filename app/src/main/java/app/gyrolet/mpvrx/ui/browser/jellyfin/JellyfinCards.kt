@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -1168,12 +1169,17 @@ fun JellyfinRowSkeleton(
 
   val baseColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
   val shimmerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
-  val shimmerBrush =
-    Brush.linearGradient(
-      colors = listOf(baseColor, shimmerColor, baseColor),
-      start = Offset(shimmerTranslate.value - 300f, 0f),
-      end = Offset(shimmerTranslate.value, 0f),
-    )
+  // Read the sweep while drawing so the placeholders redraw each frame without recomposing the row.
+  val shimmerFill =
+    Modifier.drawBehind {
+      drawRect(
+        Brush.linearGradient(
+          colors = listOf(baseColor, shimmerColor, baseColor),
+          start = Offset(shimmerTranslate.value - 300f, 0f),
+          end = Offset(shimmerTranslate.value, 0f),
+        ),
+      )
+    }
 
   Column(
     modifier = modifier.fillMaxWidth(),
@@ -1204,7 +1210,7 @@ fun JellyfinRowSkeleton(
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
                 .clip(RoundedCornerShape(8.dp))
-                .background(shimmerBrush),
+                .then(shimmerFill),
           )
           Spacer(Modifier.height(8.dp))
           Box(
@@ -1213,7 +1219,7 @@ fun JellyfinRowSkeleton(
                 .fillMaxWidth(0.7f)
                 .height(14.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(shimmerBrush),
+                .then(shimmerFill),
           )
           Spacer(Modifier.height(4.dp))
           Box(
@@ -1222,7 +1228,7 @@ fun JellyfinRowSkeleton(
                 .fillMaxWidth(0.4f)
                 .height(12.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(shimmerBrush),
+                .then(shimmerFill),
           )
         }
       }

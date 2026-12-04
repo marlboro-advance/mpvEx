@@ -39,6 +39,10 @@ These notes are written in plain English and focus on what changed for real use.
   folders by their real location.
 - **Scanning fix:** Only the real `Android/data` folder gets its scanning exception. A folder whose
   name merely starts the same way, such as `Android/database`, skips cache and temp folders as usual.
+- **Lighter animations:** The now-playing bars, loading placeholders, the dimmed backdrop behind
+  player sheets, the blur on nearby lyrics lines, and expand arrows now only redraw while they
+  animate instead of rebuilding their part of the screen every frame. The playlist sheet redraws
+  only the tracks that changed.
 
 ## 3.2.0 — Playback
 

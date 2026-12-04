@@ -65,8 +65,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -1472,7 +1474,7 @@ private fun JellyfinCreditsRow(
 @Composable
 private fun GhostBlock(modifier: Modifier = Modifier) {
   val transition = rememberInfiniteTransition(label = "ghost_pulse")
-  val alpha by transition.animateFloat(
+  val pulseAlpha by transition.animateFloat(
     initialValue = 0.35f,
     targetValue = 0.8f,
     animationSpec =
@@ -1482,12 +1484,14 @@ private fun GhostBlock(modifier: Modifier = Modifier) {
       ),
     label = "ghost_alpha",
   )
+  val color = MaterialTheme.colorScheme.surfaceContainerHigh
+  // Read the pulse while drawing so each block redraws without recomposing.
   Box(
     modifier =
-      modifier.background(
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha),
-        RoundedCornerShape(10.dp),
-      ),
+      modifier.drawWithCache {
+        val outline = RoundedCornerShape(10.dp).createOutline(size, layoutDirection, this)
+        onDrawBehind { drawOutline(outline, color.copy(alpha = pulseAlpha)) }
+      },
   )
 }
 

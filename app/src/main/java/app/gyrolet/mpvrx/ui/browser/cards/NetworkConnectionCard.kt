@@ -78,8 +78,10 @@ fun NetworkConnectionCard(
     modifier =
       modifier
         .fillMaxWidth()
-        .graphicsLayer(scaleX = scale, scaleY = scale)
-        .pointerInput(Unit) {
+        .graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+        }.pointerInput(Unit) {
           awaitPointerEventScope {
             while (true) {
               val event = awaitPointerEvent()

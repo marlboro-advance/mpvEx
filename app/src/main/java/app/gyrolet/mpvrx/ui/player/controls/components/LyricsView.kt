@@ -66,14 +66,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -375,16 +375,16 @@ fun LyricsView(
                   modifier =
                     Modifier
                       .fillMaxWidth()
-                      .then(
-                        if (lineBlur > 0.dp) {
-                          Modifier.blur(
-                            lineBlur,
-                            edgeTreatment = BlurredEdgeTreatment(RoundedCornerShape(8.dp)),
-                          )
-                        } else {
-                          Modifier
-                        },
-                      ).graphicsLayer {
+                      // The same layer Modifier.blur builds for a shaped edge, but reading the
+                      // animated radius while drawing so neighbouring lines do not recompose.
+                      .graphicsLayer {
+                        val blurPx = lineBlur.toPx()
+                        if (blurPx > 0f) {
+                          renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
+                          shape = RoundedCornerShape(8.dp)
+                          clip = true
+                        }
+                      }.graphicsLayer {
                         alpha = lineAlpha
                         scaleX = lineScale
                         scaleY = lineScale

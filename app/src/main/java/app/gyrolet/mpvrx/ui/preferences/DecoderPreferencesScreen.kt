@@ -35,7 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -570,7 +570,7 @@ object DecoderPreferencesScreen : ScrollableSettingsScreen {
                         Icons.RoundedFilled.KeyboardArrowDown,
                         contentDescription = if (anime4kExpanded) "Collapse" else "Expand",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.rotate(rotationState),
+                        modifier = Modifier.graphicsLayer { rotationZ = rotationState },
                       )
                     }
 

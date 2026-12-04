@@ -32,8 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -121,7 +121,11 @@ fun ExpandableCard(
       Icon(
         Icons.RoundedFilled.ArrowDropDown,
         contentDescription = null,
-        modifier = Modifier.padding(start = MaterialTheme.spacing.small).size(24.dp).rotate(rotationState),
+        modifier =
+          Modifier
+            .padding(start = MaterialTheme.spacing.small)
+            .size(24.dp)
+            .graphicsLayer { rotationZ = rotationState },
       )
     }
     if (isExpanded) {
