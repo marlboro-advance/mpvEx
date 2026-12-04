@@ -354,7 +354,7 @@ object HallOfFameScreen : ScrollableSettingsScreen {
 
             item(key = "github", span = { GridItemSpan(maxLineSpan) }) {
               TextButton(
-                onClick = { runCatching { uriHandler.openUri("$githubRepoUrl/graphs/contributors") } },
+                onClick = { val _ = runCatching { uriHandler.openUri("$githubRepoUrl/graphs/contributors") } },
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Text(stringResource(R.string.hall_of_fame_view_github))
@@ -468,7 +468,7 @@ private fun <T> LazyGridScope.creditsSection(
         if (state.failed) {
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onRetry) { Text(stringResource(R.string.contributors_retry)) }
-            TextButton(onClick = { runCatching { uriHandler.openUri(activityUrl) } }) {
+            TextButton(onClick = { val _ = runCatching { uriHandler.openUri(activityUrl) } }) {
               Text(stringResource(R.string.hall_of_fame_view_github))
             }
           }
@@ -945,7 +945,7 @@ private fun Modifier.profileClickable(
   val uriHandler = LocalUriHandler.current
   val label = stringResource(R.string.hall_of_fame_view_profile, name)
   return clickable(enabled = profileUrl != null, role = Role.Button, onClickLabel = label) {
-    profileUrl?.let { runCatching { uriHandler.openUri(it) } }
+    profileUrl?.let { val _ = runCatching { uriHandler.openUri(it) } }
   }
 }
 

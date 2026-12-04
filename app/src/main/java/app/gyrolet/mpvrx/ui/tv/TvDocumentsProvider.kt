@@ -109,7 +109,7 @@ class TvDocumentsProvider : DocumentsProvider() {
     val children = parent.listFiles() ?: throw FileNotFoundException("Folder is not accessible")
     return MatrixCursor(projection ?: DOCUMENT_COLUMNS).apply {
       TvDocumentUris.forEachDocument(requireProviderContext(), children) { child, id ->
-        runCatching { addDocument(this, child, id) }
+        val _ = runCatching { addDocument(this, child, id) }
       }
     }
   }

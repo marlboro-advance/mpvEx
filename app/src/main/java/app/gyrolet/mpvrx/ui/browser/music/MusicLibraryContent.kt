@@ -127,10 +127,10 @@ import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderCornerRadius
 import app.gyrolet.mpvrx.ui.browser.components.BrowserHeaderShape
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
 import app.gyrolet.mpvrx.ui.browser.components.ExpressiveScrollBar
-import app.gyrolet.mpvrx.ui.browser.components.browserHeaderColor
-import app.gyrolet.mpvrx.ui.browser.components.browserTopBarColors
 import app.gyrolet.mpvrx.ui.browser.components.QueueInsertion
 import app.gyrolet.mpvrx.ui.browser.components.addVideosToPlaybackQueue
+import app.gyrolet.mpvrx.ui.browser.components.browserHeaderColor
+import app.gyrolet.mpvrx.ui.browser.components.browserTopBarColors
 import app.gyrolet.mpvrx.ui.browser.components.fastScrollGlyph
 import app.gyrolet.mpvrx.ui.browser.components.mediaItemMotion
 import app.gyrolet.mpvrx.ui.browser.components.rememberBrowserBottomBarBackdrop

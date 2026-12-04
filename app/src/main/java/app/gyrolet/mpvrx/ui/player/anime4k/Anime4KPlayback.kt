@@ -163,10 +163,10 @@ private fun captureVideoGeometry(): VideoGeometrySnapshot =
 
 private fun restoreVideoGeometry(snapshot: VideoGeometrySnapshot) {
   snapshot.doubles.forEach { (prop, value) ->
-    runCatching { PlaybackSession.setPropertyDouble(prop, value) }
+    val _ = runCatching { PlaybackSession.setPropertyDouble(prop, value) }
   }
   snapshot.strings.forEach { (prop, value) ->
-    runCatching { PlaybackSession.setPropertyString(prop, value) }
+    val _ = runCatching { PlaybackSession.setPropertyString(prop, value) }
   }
 }
 

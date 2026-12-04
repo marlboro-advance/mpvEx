@@ -1008,12 +1008,13 @@ object TreeViewScanner : KoinComponent {
         val parentPath = currentPath
         val currentKey = storagePathKey(parentPath) ?: break
         if (!seenParents.add(currentKey)) break
-        folders.getOrPut(currentKey) {
-          FolderNode(
-            path = parentPath,
-            name = leafStorageName(parentPath),
-          )
-        }
+        val _ =
+          folders.getOrPut(currentKey) {
+            FolderNode(
+              path = parentPath,
+              name = leafStorageName(parentPath),
+            )
+          }
         currentPath = parentStoragePath(parentPath)
       }
     }

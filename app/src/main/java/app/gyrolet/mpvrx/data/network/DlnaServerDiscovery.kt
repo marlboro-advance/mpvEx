@@ -98,7 +98,7 @@ internal class DlnaServerDiscovery(
         while (currentCoroutineContext().isActive && System.nanoTime() < end && seen.size < 100) {
           if (System.nanoTime() >= nextSearch) {
             searches.forEach { message ->
-              runCatching { socket.send(DatagramPacket(message, message.size, target, 1900)) }
+              val _ = runCatching { socket.send(DatagramPacket(message, message.size, target, 1900)) }
             }
             nextSearch = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
           }

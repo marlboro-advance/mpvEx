@@ -437,15 +437,18 @@ private object AudioPresentationMetadataCache {
           } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
           } catch (error: Exception) {
-            app.gyrolet.mpvrx.utils.logging.Log.w("AudioPresentation", "Could not read audio metadata", error)
+            app.gyrolet.mpvrx.utils.logging.Log
+              .w("AudioPresentation", "Could not read audio metadata", error)
             val fallbackArtwork =
-              (if (isLocalArtworkSource(pathOrUri) &&
-                generator != app.gyrolet.mpvrx.preferences.ThumbnailGenerator.MediaStore
-              ) {
-                repository.getArtwork(pathOrUri)
-              } else {
-                null
-              }) ?: explicitArtwork ?: if (cleanPath != null && !isNetworkStream) {
+              (
+                if (isLocalArtworkSource(pathOrUri) &&
+                  generator != app.gyrolet.mpvrx.preferences.ThumbnailGenerator.MediaStore
+                ) {
+                  repository.getArtwork(pathOrUri)
+                } else {
+                  null
+                }
+              ) ?: explicitArtwork ?: if (cleanPath != null && !isNetworkStream) {
                 EmbeddedArtworkResolver.decodeSidecar(cleanPath)
               } else {
                 null
@@ -464,7 +467,7 @@ private object AudioPresentationMetadataCache {
                 },
             )
           } finally {
-            runCatching { retriever?.release() }
+            val _ = runCatching { retriever?.release() }
           }
 
         synchronized(cache) { if (activeRevision == revision) cache.put(key, loaded) }
@@ -2104,13 +2107,13 @@ fun AudioPlayerControls(
                                     if (viewModel.hasPlaylistSupport()) {
                                       viewModel.playNext()
                                     } else {
-                                      runCatching { PlaybackSession.command("playlist-next") }
+                                      val _ = runCatching { PlaybackSession.command("playlist-next") }
                                     }
                                   } else {
                                     if (viewModel.hasPlaylistSupport()) {
                                       viewModel.playPrevious()
                                     } else {
-                                      runCatching { PlaybackSession.command("playlist-prev") }
+                                      val _ = runCatching { PlaybackSession.command("playlist-prev") }
                                     }
                                   }
                                   animatableOffsetX.animateTo(targetValue = 0f, animationSpec = swipeAnimationSpec)

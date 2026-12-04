@@ -684,7 +684,7 @@ private fun saveDebugLogsToConfigDir(
           ?: error("Could not open debug log file")
       output.bufferedWriter(Charsets.UTF_8).use { it.write(text) }
     } catch (error: Exception) {
-      runCatching { file.delete() }
+      val _ = runCatching { file.delete() }
       throw error
     }
 
@@ -692,7 +692,7 @@ private fun saveDebugLogsToConfigDir(
       .filter { candidate -> candidate.isFile && candidate.name?.startsWith(DEBUG_LOG_FILE_PREFIX) == true }
       .sortedByDescending { it.name }
       .drop(DEBUG_LOG_KEEP)
-      .forEach { candidate -> runCatching { candidate.delete() } }
+      .forEach { candidate -> val _ = runCatching { candidate.delete() } }
 
     file
   }.onFailure { error -> Log.w(DEBUG_LOG_TAG, "Could not save debug logs to selected configuration folder", error) }

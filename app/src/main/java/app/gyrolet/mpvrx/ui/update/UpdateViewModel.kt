@@ -105,7 +105,11 @@ class UpdateViewModel(
   }
 
   fun toggleCiUpdates(enabled: Boolean) {
-    if (!UpdateManager.supportsCiUpdates || busy() || _uiState.value.awaitingApproval || _usesCiUpdates.value == enabled) {
+    if (!UpdateManager.supportsCiUpdates ||
+      busy() ||
+      _uiState.value.awaitingApproval ||
+      _usesCiUpdates.value == enabled
+    ) {
       return
     }
     stopChecking()

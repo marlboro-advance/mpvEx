@@ -125,8 +125,7 @@ object UpdateWork {
   internal fun automaticAllowed(
     context: Context,
     release: Release,
-  ): Boolean =
-    automaticEnabled(context) && !release.isCiBuild && !UpdateManager.usesCiUpdates(context)
+  ): Boolean = automaticEnabled(context) && !release.isCiBuild && !UpdateManager.usesCiUpdates(context)
 
   fun schedule(context: Context) {
     if (!BuildConfig.ENABLE_UPDATE_FEATURE) return
@@ -152,20 +151,21 @@ object UpdateWork {
   suspend fun offerBetaUpdate(
     context: Context,
     release: Release,
-  ): Unit = withContext(Dispatchers.IO) {
-    synchronized(this@UpdateWork) {
-      val code = release.ciBaseCode ?: return@synchronized
-      if (!UpdateManager.usesCiUpdates(context)) return@synchronized
-      if ((betaOffer(context)?.ciBaseCode ?: 0L) >= code ||
-        state(context).value.release?.tagName == release.tagName
-      ) {
-        return@synchronized
+  ): Unit =
+    withContext(Dispatchers.IO) {
+      synchronized(this@UpdateWork) {
+        val code = release.ciBaseCode ?: return@synchronized
+        if (!UpdateManager.usesCiUpdates(context)) return@synchronized
+        if ((betaOffer(context)?.ciBaseCode ?: 0L) >= code ||
+          state(context).value.release?.tagName == release.tagName
+        ) {
+          return@synchronized
+        }
+        val prefs = storage(context)
+        check(prefs.edit().putString(BETA_OFFER_KEY, json.encodeToString(release)).commit())
+        if (!UpdateNotifications.betaAvailable(context, release)) prefs.edit().remove(BETA_OFFER_KEY).apply()
       }
-      val prefs = storage(context)
-      check(prefs.edit().putString(BETA_OFFER_KEY, json.encodeToString(release)).commit())
-      if (!UpdateNotifications.betaAvailable(context, release)) prefs.edit().remove(BETA_OFFER_KEY).apply()
     }
-  }
 
   private fun betaOffer(context: Context): Release? {
     val saved = storage(context).getString(BETA_OFFER_KEY, null) ?: return null

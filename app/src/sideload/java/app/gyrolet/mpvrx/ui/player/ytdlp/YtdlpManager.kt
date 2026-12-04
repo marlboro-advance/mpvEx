@@ -837,7 +837,7 @@ object YtdlpManager {
         } ?: throw IllegalStateException("Playlist import timed out")
       } finally {
         if (process.isAlive) process.destroyForcibly()
-        runCatching { process.inputStream.close() }
+        val _ = runCatching { process.inputStream.close() }
         outputJob.cancel()
         exitJob.cancel()
       }

@@ -942,7 +942,7 @@ private fun SecurityQuestionAnswerContent(
     Spacer(modifier = Modifier.height(28.dp))
 
     Button(
-      onClick = { onSubmit(answer) },
+      onClick = { val _ = onSubmit(answer) },
       enabled = answer.isNotBlank(),
       modifier = Modifier.fillMaxWidth().height(54.dp),
       shape = AppShapeScale.large,

@@ -331,7 +331,7 @@ class SmbClient(
     } finally {
       // Not waiting for the CLOSE reply saves a round trip per folder, and unlike close() it still
       // releases the server handle when cancellation has interrupted this thread.
-      runCatching { directory.closeNoWait() }
+      val _ = runCatching { directory.closeNoWait() }
     }
   }
 
@@ -604,7 +604,7 @@ class SmbClient(
   ) {
     // Each SmbClient owns its transport. Do not send TREE_DISCONNECT/LOGOFF and wait for replies
     // on a dead socket: that held the repository's lifecycle mutex throughout recovery.
-    runCatching { (networkConnection ?: smbSession?.connection)?.close(true) }
-    runCatching { client?.close() }
+    val _ = runCatching { (networkConnection ?: smbSession?.connection)?.close(true) }
+    val _ = runCatching { client?.close() }
   }
 }

@@ -161,12 +161,13 @@ class PlaylistRepository(
         Result.failure(error)
       } finally {
         if (!saved && !hadPermission && uri.scheme == "content") {
-          runCatching {
-            resolver.releasePersistableUriPermission(
-              uri,
-              android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-          }
+          val _ =
+            runCatching {
+              resolver.releasePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+              )
+            }
         }
       }
     }

@@ -180,6 +180,7 @@ fun PlayerSheet(
   // How far a back gesture has pulled the sheet, shrinking it toward its bottom edge (Material 3).
   val backPreview = remember { Animatable(0f) }
   val sheetScope = rememberCoroutineScope()
+
   fun settleBackPreview() {
     sheetScope.launch { backPreview.animateTo(0f, spring(dampingRatio = 1f, stiffness = 900f)) }
   }

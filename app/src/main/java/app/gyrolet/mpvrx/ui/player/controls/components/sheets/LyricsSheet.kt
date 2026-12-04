@@ -75,9 +75,10 @@ fun LyricsSheet(
   LaunchedEffect(state.activeLineIndex) {
     if (state.activeLineIndex >= 0) {
       val targetItem = (state.activeLineIndex - 2).coerceAtLeast(0)
-      runCatching {
-        listState.animateScrollToItem(targetItem)
-      }
+      val _ =
+        runCatching {
+          listState.animateScrollToItem(targetItem)
+        }
     }
   }
 

@@ -217,12 +217,13 @@ object RecentlyPlayedScreen : Screen {
         contract = ActivityResultContracts.OpenDocument(),
       ) { uri ->
         uri?.let {
-          runCatching {
-            context.contentResolver.takePersistableUriPermission(
-              it,
-              Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-          }
+          val _ =
+            runCatching {
+              context.contentResolver.takePersistableUriPermission(
+                it,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+              )
+            }
           MediaUtils.playFile(it.toString(), context, "open_file")
         }
       }

@@ -475,15 +475,16 @@ object MediaInfoParser {
       name = name.substringAfter('|', name)
       isPath = true
     } else if (Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*://""").containsMatchIn(name)) {
-      runCatching {
-        val uri = Uri.parse(name)
-        val queryName =
-          sequenceOf("filename", "file", "title", "name", "path")
-            .mapNotNull { key -> uri.getQueryParameter(key)?.takeIf(String::isNotBlank)?.let { key to it } }
-            .firstOrNull()
-        name = queryName?.second ?: uri.path.orEmpty()
-        isPath = queryName == null || queryName.first in setOf("filename", "file", "path")
-      }
+      val _ =
+        runCatching {
+          val uri = Uri.parse(name)
+          val queryName =
+            sequenceOf("filename", "file", "title", "name", "path")
+              .mapNotNull { key -> uri.getQueryParameter(key)?.takeIf(String::isNotBlank)?.let { key to it } }
+              .firstOrNull()
+          name = queryName?.second ?: uri.path.orEmpty()
+          isPath = queryName == null || queryName.first in setOf("filename", "file", "path")
+        }
     }
     if (isPath ||
       name.startsWith('/') ||

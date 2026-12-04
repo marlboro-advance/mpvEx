@@ -109,8 +109,9 @@ class GoogleFontsRepository(
         val validationFile = File.createTempFile("font-", ".ttf", directory)
         try {
           validationFile.writeBytes(fontBytes)
-          runCatching { Typeface.createFromFile(validationFile) }
-            .getOrElse { throw IOException("Downloaded font for $family could not be loaded", it) }
+          val _ =
+            runCatching { Typeface.createFromFile(validationFile) }
+              .getOrElse { throw IOException("Downloaded font for $family could not be loaded", it) }
         } finally {
           validationFile.delete()
         }

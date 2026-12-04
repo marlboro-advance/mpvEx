@@ -186,7 +186,7 @@ fun PermissionDeniedState(
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
               putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             }
-          runCatching { context.startActivity(intent) }
+          val _ = runCatching { context.startActivity(intent) }
         }
       }
     }
@@ -206,7 +206,7 @@ fun PermissionDeniedState(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
               data = Uri.parse("package:${context.packageName}")
             }
-          runCatching { context.startActivity(intent) }
+          val _ = runCatching { context.startActivity(intent) }
         }
       }
     }
@@ -224,12 +224,13 @@ fun PermissionDeniedState(
   val configurationFolderLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
       if (uri == null) return@rememberLauncherForActivityResult
-      runCatching {
-        context.contentResolver.takePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
-      }
+      val _ =
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
       configuringFolder = true
       configurationMessage = context.getString(R.string.onboarding_configuration_restoring)
       scope.launch {

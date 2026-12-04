@@ -206,11 +206,12 @@ fun ScopesSheet(
 
       TextButton(
         onClick = {
-          runCatching {
-            context.startActivity(
-              Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/aagedal/Aagedal-Media-Player")),
-            )
-          }
+          val _ =
+            runCatching {
+              context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/aagedal/Aagedal-Media-Player")),
+              )
+            }
         },
       ) {
         Text(

@@ -1042,12 +1042,14 @@ private fun SectionHeader(
   val isTablet = configuration.smallestScreenWidthDp >= 600
   Row(
     modifier =
-      Modifier.fillMaxWidth().padding(
-        start = if (isTablet) 24.dp else 16.dp,
-        end = if (isTablet) 16.dp else 8.dp,
-        top = 16.dp,
-        bottom = 8.dp,
-      ).heightIn(min = 48.dp),
+      Modifier
+        .fillMaxWidth()
+        .padding(
+          start = if (isTablet) 24.dp else 16.dp,
+          end = if (isTablet) 16.dp else 8.dp,
+          top = 16.dp,
+          bottom = 8.dp,
+        ).heightIn(min = 48.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {

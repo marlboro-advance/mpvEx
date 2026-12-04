@@ -86,7 +86,7 @@ class MediaStoreLiveMonitor(
     if (!registered) return
     registered = false
     sessionId++
-    runCatching { context.contentResolver.unregisterContentObserver(observer) }
+    val _ = runCatching { context.contentResolver.unregisterContentObserver(observer) }
     handler.removeCallbacks(publish)
     publishPending = false
   }

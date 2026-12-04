@@ -390,7 +390,7 @@ fun PlaylistActionSheet(
             if (playlistName.isNotBlank()) {
               coroutineScope.launch {
                 try {
-                  onCreatePlaylist(playlistName.trim())
+                  val _ = onCreatePlaylist(playlistName.trim())
                   app.gyrolet.mpvrx.ui.components.AppToast
                     .makeText(
                       context,

@@ -89,7 +89,7 @@ object IcyCompatibilityProxy {
   /** Forgets [streamId] and drops its live connections, so an old mount stops downloading at once. */
   fun unregister(streamId: String) {
     val token = streamTokens.remove(streamId) ?: return
-    routes.remove(token)?.connections?.forEach { socket -> runCatching { socket.close() } }
+    routes.remove(token)?.connections?.forEach { socket -> val _ = runCatching { socket.close() } }
   }
 
   @Synchronized
@@ -117,7 +117,7 @@ object IcyCompatibilityProxy {
         }
       thread(name = "IcyRelay", isDaemon = true) { serve(client) }
     }
-    runCatching { server.close() }
+    val _ = runCatching { server.close() }
   }
 
   private fun serve(client: Socket) {
@@ -165,7 +165,7 @@ object IcyCompatibilityProxy {
       // mpv closed the connection (stop, track change or reconnect), or the origin dropped it.
     } finally {
       route?.connections?.remove(client)
-      runCatching { client.close() }
+      val _ = runCatching { client.close() }
     }
   }
 
@@ -193,7 +193,12 @@ object IcyCompatibilityProxy {
     origin: Origin,
   ): String =
     buildString {
-      append(method).append(' ').append(origin.requestTarget).append(' ').append(version).append("\r\n")
+      append(method)
+        .append(' ')
+        .append(origin.requestTarget)
+        .append(' ')
+        .append(version)
+        .append("\r\n")
       for (line in headerLines) {
         if (line.isBlank()) continue
         val name = line.substringBefore(':').trim()
@@ -247,11 +252,12 @@ object IcyCompatibilityProxy {
     output: OutputStream,
     status: String,
   ) {
-    runCatching {
-      val response = "HTTP/1.0 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-      output.write(response.toByteArray(Charsets.ISO_8859_1))
-      output.flush()
-    }
+    val _ =
+      runCatching {
+        val response = "HTTP/1.0 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        output.write(response.toByteArray(Charsets.ISO_8859_1))
+        output.flush()
+      }
   }
 
   /** Splits a plain `http://` URL into the origin address and its escaped request target. */

@@ -393,8 +393,13 @@ internal object MatroskaAudioTagReader {
         ?: 0
     val year =
       pickTag("YEAR", "DATE_RELEASED", "DATE", "ORIGINAL_DATE")
-        ?.let { raw -> YEAR_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull() }
-        ?.takeIf { it in 1000..2999 }
+        ?.let { raw ->
+          YEAR_REGEX
+            .find(raw)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+        }?.takeIf { it in 1000..2999 }
         ?: 0
 
     if (title == null && artist == null && album == null && trackNumber == 0 && year == 0) {

@@ -187,7 +187,7 @@ object UpdateNotifications {
     notification: android.app.Notification,
   ) {
     // Notification denial must not lose the durable state; the update sheet remains available.
-    runCatching { context.getSystemService(NotificationManager::class.java).notify(id, notification) }
+    val _ = runCatching { context.getSystemService(NotificationManager::class.java).notify(id, notification) }
   }
 
   fun cancelProgress(context: Context) {

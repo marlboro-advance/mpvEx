@@ -164,6 +164,7 @@ internal class FloatingLyricsWindow(
         if (!removed) refreshSafely()
       }
 
+      @Suppress("OVERRIDE_DEPRECATION")
       override fun onLowMemory() = Unit
     }
 

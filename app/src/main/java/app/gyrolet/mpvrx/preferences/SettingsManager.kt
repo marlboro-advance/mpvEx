@@ -532,7 +532,7 @@ class SettingsManager(
       { koin.get<SeerrPreferences>() },
       { koin.get<MediaServerPreferences>() },
       { koin.get<DownloadPreferences>() },
-    ).forEach { resolve -> runCatching { resolve() } }
+    ).forEach { resolve -> val _ = runCatching { resolve() } }
   }
 
   @Suppress("UNCHECKED_CAST")

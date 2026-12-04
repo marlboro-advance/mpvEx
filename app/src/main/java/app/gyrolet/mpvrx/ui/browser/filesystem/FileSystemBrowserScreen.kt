@@ -411,12 +411,13 @@ fun FileSystemBrowserScreen(path: String? = null) {
       contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
       uri?.let {
-        runCatching {
-          context.contentResolver.takePersistableUriPermission(
-            it,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-          )
-        }
+        val _ =
+          runCatching {
+            context.contentResolver.takePersistableUriPermission(
+              it,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+          }
         MediaUtils.playFile(it.toString(), context, "open_file")
       }
     }
@@ -428,12 +429,13 @@ fun FileSystemBrowserScreen(path: String? = null) {
     ) { uri ->
       if (uri == null || operationType.value == null) return@rememberLauncherForActivityResult
 
-      runCatching {
-        context.contentResolver.takePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
-      }
+      val _ =
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
 
       coroutineScope.launch {
         val op = operationType.value

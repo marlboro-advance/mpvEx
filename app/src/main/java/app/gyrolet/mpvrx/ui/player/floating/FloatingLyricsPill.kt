@@ -966,6 +966,7 @@ private fun pillScript(
 ): PillScript {
   val rows = mutableListOf<PillRow>()
   val stops = mutableListOf<PillStop>()
+
   fun companion(line: SyncedLine): String? {
     val original = line.line.trim()
     val translated =
@@ -973,7 +974,8 @@ private fun pillScript(
         mode == LyricsTranslationDisplayMode.DualLine && it.isNotEmpty() && !it.equals(original, ignoreCase = true)
       }
     return translated ?: line.romanization?.trim()?.takeIf {
-      it.isNotEmpty() && !it.equals(original, ignoreCase = true) &&
+      it.isNotEmpty() &&
+        !it.equals(original, ignoreCase = true) &&
         !(mode == LyricsTranslationDisplayMode.Replace && it.equals(line.translation?.trim(), ignoreCase = true))
     }
   }
@@ -1019,16 +1021,18 @@ private fun pillScript(
       )
     if (hasCompanion) {
       rows += PillRow(companion(line).orEmpty(), small = true, startMs = start, endMs = end)
-    } else line.background?.takeIf { it.line.isNotBlank() }?.let {
-      rows +=
-        PillRow(
-          it.line,
-          it,
-          small = true,
-          startMs = it.time.toLong(),
-          endMs = it.endTime?.toLong()?.takeIf { stop -> stop > it.time } ?: end,
-          ownerMs = start,
-        )
+    } else {
+      line.background?.takeIf { it.line.isNotBlank() }?.let {
+        rows +=
+          PillRow(
+            it.line,
+            it,
+            small = true,
+            startMs = it.time.toLong(),
+            endMs = it.endTime?.toLong()?.takeIf { stop -> stop > it.time } ?: end,
+            ownerMs = start,
+          )
+      }
     }
     val time = (start - 300L).coerceAtLeast(0)
     while (stops.size > 1 && stops.last().timeMs >= time) stops.removeAt(stops.lastIndex)

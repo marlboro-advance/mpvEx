@@ -173,7 +173,9 @@ class App :
     configureDebugStrictMode()
 
     // Imports no longer revert later; drop any rollback an older version left behind.
-    applicationScope.launch(Dispatchers.IO) { runCatching { SettingsRestoreGuard.discardLegacyRollback(this@App) } }
+    applicationScope.launch(Dispatchers.IO) {
+      val _ = runCatching { SettingsRestoreGuard.discardLegacyRollback(this@App) }
+    }
 
     // Initialize Koin
     startKoin {

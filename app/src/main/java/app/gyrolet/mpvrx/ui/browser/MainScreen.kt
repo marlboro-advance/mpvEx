@@ -498,6 +498,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         pagerState.settledPage != 0 || pagerState.currentPage != 0 || pagerState.isScrollInProgress
       }
     }
+
     fun settleTabBack() {
       coroutineScope.launch {
         tabBackPreview.animateTo(0f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
@@ -521,7 +522,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     // TV: Back from page content first moves focus to the side rail (NuvioTV behaviour); once the
     // rail owns focus, Back falls through to the return-home handler above and then exits.
     BackHandler(enabled = showTvRail && backStack.lastOrNull() == MainScreen && !isTvRailFocused) {
-      runCatching { tvRailFocusRequester.requestFocus() }
+      val _ = runCatching { tvRailFocusRequester.requestFocus() }
     }
     val onTvTabSelected: (MainTab) -> Unit = { tab ->
       onTabSelected(tab)
@@ -545,7 +546,9 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         .drop(1)
         .collect {
           withFrameNanos { }
-          if (!isTvScreenFocused && !isTvRailFocused && backStack.lastOrNull() == MainScreen) focusTvContent()
+          if (!isTvScreenFocused && !isTvRailFocused && backStack.lastOrNull() == MainScreen) {
+            val _ = focusTvContent()
+          }
         }
     }
 
@@ -689,8 +692,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                         clip = true
                       }
                     }
-                  }
-                  .nestedScroll(NavigationBarState.navScrollConnection)
+                  }.nestedScroll(NavigationBarState.navScrollConnection)
                   .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier)
                   .then(
                     if (!legacyNavigationBar && (!liquidGlassEnabled || progressiveNavigationBlur)) {

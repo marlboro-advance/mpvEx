@@ -218,27 +218,28 @@ object AudiobookMarkerUtils {
     context: Context,
     dao: AudiobookDao,
   ) {
-    runCatching {
-      val tracks = dao.getAllTracks()
-      val books = dao.getAllBooks()
+    val _ =
+      runCatching {
+        val tracks = dao.getAllTracks()
+        val books = dao.getAllBooks()
 
-      books.forEach { book ->
-        val uri = runCatching { Uri.parse(book.sourceKey) }.getOrNull()
-        if (uri != null) {
-          ensureMarker(context, folderUri = uri)
+        books.forEach { book ->
+          val uri = runCatching { Uri.parse(book.sourceKey) }.getOrNull()
+          if (uri != null) {
+            ensureMarker(context, folderUri = uri)
+          }
         }
-      }
 
-      tracks.forEach { track ->
-        registerAudiobookPath(track.uri)
-        val uri = runCatching { Uri.parse(track.uri) }.getOrNull()
-        val dir = resolveUriToDirectory(context, uri)
-        if (dir != null) {
-          ensureMarker(dir)
+        tracks.forEach { track ->
+          registerAudiobookPath(track.uri)
+          val uri = runCatching { Uri.parse(track.uri) }.getOrNull()
+          val dir = resolveUriToDirectory(context, uri)
+          if (dir != null) {
+            ensureMarker(dir)
+          }
         }
-      }
 
-      clearCache()
-    }
+        clearCache()
+      }
   }
 }

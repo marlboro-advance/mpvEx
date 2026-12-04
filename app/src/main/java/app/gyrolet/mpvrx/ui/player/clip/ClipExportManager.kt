@@ -268,7 +268,7 @@ object ClipExportManager {
         )
       return ResolvedSource(
         uri = uri,
-        close = { runCatching { proxy.unregisterStream(streamId) } },
+        close = { val _ = runCatching { proxy.unregisterStream(streamId) } },
       )
     }
 

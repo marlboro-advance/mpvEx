@@ -49,6 +49,7 @@ private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 // Telegram's swipe-back scrim: black at 80% of 120/255 where the previous screen starts uncovering.
 private val PeekScrim = Color.Black.copy(alpha = 0.38f)
 private val PeekOpenScrim = Color.Black.copy(alpha = 0.12f)
+
 // Navigation 3 maps gesture progress through each tween's easing; the duration is not used.
 private const val GESTURE_SPAN_MILLIS = 1_000
 
@@ -66,7 +67,12 @@ internal fun navigationSpringStiffness(
   return (base / (multiplier * multiplier)).coerceIn(110f, 2400f)
 }
 
-private fun navigationSpeedMultiplier(speed: Float): Float = (speed.takeIf { it.isFinite() } ?: 1f).coerceIn(0.25f, 2.5f)
+private fun navigationSpeedMultiplier(speed: Float): Float =
+  (
+    speed.takeIf {
+      it.isFinite()
+    } ?: 1f
+  ).coerceIn(0.25f, 2.5f)
 
 /** Native pager settling for tab taps: cancellable and independent of screen composition. */
 internal fun navigationTabAnimationSpec(
@@ -120,8 +126,9 @@ internal fun backDirection(
   }
 
 /** A stacked page leaves through the edge where the swipe started. A Back press exits right. */
-internal fun screenBackExitDirection(@NavigationEvent.SwipeEdge edge: Int): Int =
-  if (edge == NavigationEvent.EDGE_LEFT) -1 else 1
+internal fun screenBackExitDirection(
+  @NavigationEvent.SwipeEdge edge: Int,
+): Int = if (edge == NavigationEvent.EDGE_LEFT) -1 else 1
 
 /** Opening a screen; [direction] is 1 when screens open from the right. */
 internal fun forwardNavigationTransition(
@@ -356,11 +363,24 @@ internal fun Modifier.backNavigationCard(
     }
     val amount = fraction()
     if (amount <= 0f) return@graphicsLayer
-    val insets = if (matchDisplayCorners && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.rootWindowInsets else null
+    val insets =
+      if (matchDisplayCorners &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+      ) {
+        view.rootWindowInsets
+      } else {
+        null
+      }
 
     fun radius(position: Int): Float {
       val corner =
-        if (insets != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) insets.getRoundedCorner(position) else null
+        if (insets != null &&
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        ) {
+          insets.getRoundedCorner(position)
+        } else {
+          null
+        }
       return (corner?.radius?.toFloat() ?: fallbackRadiusPx) * amount
     }
     shape =

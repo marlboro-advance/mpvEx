@@ -895,12 +895,13 @@ private fun rememberQualityDownloadAction(viewModel: PlayerViewModel): ((TrackNo
       pendingRequest = null
       if (uri == null || request == null) return@rememberLauncherForActivityResult
 
-      runCatching {
-        context.contentResolver.takePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
-      }
+      val _ =
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
       if (downloadManager.locations.setLocationFromTree(uri) == null) {
         Toast.makeText(context, R.string.downloads_location_invalid, Toast.LENGTH_LONG).show()
       } else {

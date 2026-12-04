@@ -158,7 +158,7 @@ internal class SpotifyToken(
         }
       // The player reuses a token cached in web storage and then never requests one the hook
       // could see. mpvRx has no other WebView, so clearing storage affects only this page.
-      runCatching { WebStorage.getInstance().deleteAllData() }
+      val _ = runCatching { WebStorage.getInstance().deleteAllData() }
       webView =
         WebView(appContext).apply {
           settings.javaScriptEnabled = true
@@ -200,11 +200,12 @@ internal class SpotifyToken(
       Log.w(TAG, "Spotify token harvest unavailable: ${e.message}")
       null
     } finally {
-      runCatching {
-        webView?.removeJavascriptInterface(BRIDGE_NAME)
-        webView?.stopLoading()
-        webView?.destroy()
-      }
+      val _ =
+        runCatching {
+          webView?.removeJavascriptInterface(BRIDGE_NAME)
+          webView?.stopLoading()
+          webView?.destroy()
+        }
     }
   }
 
@@ -215,20 +216,21 @@ internal class SpotifyToken(
     @JavascriptInterface
     fun onTokenPayload(payload: String?) {
       if (payload.isNullOrBlank() || deferred.isCompleted) return
-      runCatching {
-        val root = json.parseToJsonElement(payload) as? JsonObject ?: return
-        val token = root.text("accessToken")
-        // An anonymous token is minted before the cookie takes effect; it cannot read canvases.
-        val anonymous = root.text("isAnonymous")?.toBooleanStrictOrNull() ?: false
-        if (token.isNullOrBlank() || anonymous) return
-        val expiresAt =
-          root
-            .text("accessTokenExpirationTimestampMs")
-            ?.toLongOrNull()
-            ?.takeIf { it > System.currentTimeMillis() }
-            ?: (System.currentTimeMillis() + DEFAULT_TOKEN_LIFETIME_MS)
-        deferred.complete(HarvestedToken(token, expiresAt, root.text("clientId")))
-      }
+      val _ =
+        runCatching {
+          val root = json.parseToJsonElement(payload) as? JsonObject ?: return
+          val token = root.text("accessToken")
+          // An anonymous token is minted before the cookie takes effect; it cannot read canvases.
+          val anonymous = root.text("isAnonymous")?.toBooleanStrictOrNull() ?: false
+          if (token.isNullOrBlank() || anonymous) return
+          val expiresAt =
+            root
+              .text("accessTokenExpirationTimestampMs")
+              ?.toLongOrNull()
+              ?.takeIf { it > System.currentTimeMillis() }
+              ?: (System.currentTimeMillis() + DEFAULT_TOKEN_LIFETIME_MS)
+          deferred.complete(HarvestedToken(token, expiresAt, root.text("clientId")))
+        }
     }
   }
 

@@ -101,8 +101,7 @@ internal fun folderEmblemFor(
     ?.firstNotNullOfOrNull(::appEmblemFor)
 }
 
-private fun emblemForName(name: String): FolderEmblem? =
-  NAMED_FOLDERS[normalizedFolderName(name)] ?: appEmblemFor(name)
+private fun emblemForName(name: String): FolderEmblem? = NAMED_FOLDERS[normalizedFolderName(name)] ?: appEmblemFor(name)
 
 private fun appEmblemFor(segment: String): FolderEmblem? {
   APP_PACKAGES[segment.trim().lowercase(Locale.ROOT)]?.let { return it }

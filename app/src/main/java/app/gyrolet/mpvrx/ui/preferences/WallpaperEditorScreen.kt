@@ -203,12 +203,13 @@ data class WallpaperEditorScreen(
     val customPicker =
       rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-          runCatching {
-            context.contentResolver.takePersistableUriPermission(
-              uri,
-              android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-          }
+          val _ =
+            runCatching {
+              context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+              )
+            }
           selectedSource = uri.toString()
           zoom = 1f
           offsetX = 0f

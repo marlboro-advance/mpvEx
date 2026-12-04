@@ -342,16 +342,17 @@ class VisualizerManager(
       v.enabled = true
       visualizer = v
     } catch (error: Throwable) {
-      runCatching { v.release() }
+      val _ = runCatching { v.release() }
       throw error
     }
   }
 
   fun release() {
-    runCatching {
-      visualizer?.enabled = false
-      visualizer?.release()
-    }
+    val _ =
+      runCatching {
+        visualizer?.enabled = false
+        visualizer?.release()
+      }
     visualizer = null
   }
 }

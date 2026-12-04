@@ -203,7 +203,9 @@ internal fun TvSideNavigation(
             val towardEdge = if (isRtl) Key.DirectionRight else Key.DirectionLeft
             when (event.key) {
               towardContent -> {
-                if (event.type == KeyEventType.KeyDown) currentOnFocusContent()
+                if (event.type == KeyEventType.KeyDown) {
+                  val _ = currentOnFocusContent()
+                }
                 true
               }
               towardEdge -> true

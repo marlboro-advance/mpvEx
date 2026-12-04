@@ -628,9 +628,10 @@ private object ScriptEditorTextMate {
   }
 
   fun setTheme(isDarkTheme: Boolean) {
-    runCatching {
-      ThemeRegistry.getInstance().setTheme(if (isDarkTheme) "darcula" else "quietlight")
-    }
+    val _ =
+      runCatching {
+        ThemeRegistry.getInstance().setTheme(if (isDarkTheme) "darcula" else "quietlight")
+      }
   }
 }
 

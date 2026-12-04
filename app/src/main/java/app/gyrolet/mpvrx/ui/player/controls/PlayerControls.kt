@@ -336,13 +336,14 @@ internal fun AudioPlayerScreen(
       onOpenPanel = onOpenPanel,
       onSwitchToVideo = {
         if (inAppSheet != null && activity != null) {
-          val intent = Intent(activity, PlayerActivity::class.java).apply {
-            action = MediaPlaybackService.ACTION_OPEN_PLAYER
-            putExtra("is_audio", true)
-            putExtra("internal_launch", true)
-            putExtra(PlayerActivity.EXTRA_PLAYER_PRESENTATION_VIDEO, true)
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-          }
+          val intent =
+            Intent(activity, PlayerActivity::class.java).apply {
+              action = MediaPlaybackService.ACTION_OPEN_PLAYER
+              putExtra("is_audio", true)
+              putExtra("internal_launch", true)
+              putExtra(PlayerActivity.EXTRA_PLAYER_PRESENTATION_VIDEO, true)
+              flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
           activity.startActivity(intent)
         } else {
           viewModel.setAudioPlayerPresentation(false)
@@ -808,7 +809,8 @@ fun PlayerControls(
   val videoOpenAnim by playerPreferences.videoOpenAnimation.collectAsState()
   val animSpeed by playerPreferences.animationSpeed.collectAsState()
   val controlsAnimStyle by playerPreferences.controlsAnimStyle.collectAsState()
-  val playbackReady = playbackSessionState.phase == PlaybackPhase.READY || playbackSessionState.phase == PlaybackPhase.BACKGROUND
+  val playbackReady =
+    playbackSessionState.phase == PlaybackPhase.READY || playbackSessionState.phase == PlaybackPhase.BACKGROUND
   val videoStarting =
     !defaultAudioPlayer &&
       (
@@ -818,9 +820,21 @@ fun PlayerControls(
       )
   // Keep the controls usable without animating layouts while the renderer is starting.
   val controlsStyle =
-    if (videoStarting || reduceMotion || AppMotion.shouldReduceMotion()) ControlsAnimationStyle.None else controlsAnimStyle
+    if (videoStarting ||
+      reduceMotion ||
+      AppMotion.shouldReduceMotion()
+    ) {
+      ControlsAnimationStyle.None
+    } else {
+      controlsAnimStyle
+    }
   val controlsMotion = remember(controlsStyle, animSpeed) { PlayerControlsMotion(controlsStyle, animSpeed) }
-  val videoOpenedAtMs = playbackSessionState.playbackStartedAtMs.takeIf { playbackReady && !videoStarting && !defaultAudioPlayer }
+  val videoOpenedAtMs =
+    playbackSessionState.playbackStartedAtMs.takeIf {
+      playbackReady &&
+        !videoStarting &&
+        !defaultAudioPlayer
+    }
 
   val transparentOverlay by animateFloatAsState(
     if (controlsShown && !areControlsLocked && !areSlidersShown) .8f else 0f,

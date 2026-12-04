@@ -375,7 +375,12 @@ androidComponents {
           },
         )
       } else {
-        val baseCode = if (isCiUpdate) checkNotNull(ciUpdateBaseCode) else output.versionCode.orNull ?: stableVersionCode
+        val baseCode =
+          if (isCiUpdate) {
+            checkNotNull(ciUpdateBaseCode)
+          } else {
+            output.versionCode.orNull ?: stableVersionCode
+          }
         output.versionCode.set(baseCode * 10 + (abiCodes[abi] ?: 0))
       }
     }
@@ -399,6 +404,11 @@ composeCompiler {
 
 room {
   schemaDirectory("$projectDir/schemas")
+}
+
+ktlint {
+  // 1.8 is the first release that accepts Kotlin's unnamed `val _` for deliberately ignored results.
+  version.set(libs.versions.ktlintCli.get())
 }
 
 // Ship no ART profiles: AGP otherwise compiles the AndroidX libraries' own profiles into each release.
@@ -514,22 +524,22 @@ fun getCommitCount(): String = runCommand("git rev-list --count HEAD") ?: "0"
 
 fun getCommitSha(): String = runCommand("git rev-parse --short HEAD") ?: "unknown"
 
+// Run through providers.exec: Gradle rejects processes started directly during configuration.
 fun runCommand(command: String): String? =
   try {
-    val parts = command.split(' ')
-    val process =
-      ProcessBuilder(parts)
-        .redirectErrorStream(true)
-        .start()
-
-    val output =
-      process.inputStream
-        .bufferedReader()
-        .readText()
+    val execution =
+      providers.exec {
+        commandLine(command.split(' '))
+        isIgnoreExitValue = true
+      }
+    if (execution.result.get().exitValue == 0) {
+      execution.standardOutput.asText
+        .get()
         .trim()
-
-    process.waitFor()
-    output.ifEmpty { null }
+        .ifEmpty { null }
+    } else {
+      null
+    }
   } catch (e: Exception) {
     null
   }

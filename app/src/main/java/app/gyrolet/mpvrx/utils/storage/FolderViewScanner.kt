@@ -170,7 +170,15 @@ object FolderViewScanner {
       // Keep the filesystem fallback for an empty/unindexed library and explicit forced checks;
       // hidden .nomedia folders are discovered through their separate incremental index.
       if (forceFileSystemCheck || allFolders.isEmpty()) {
-        scanFileSystemRoots(context, allFolders, options, noMediaPathFilter, forceFileSystemCheck, countedKeys, keyResolver)
+        scanFileSystemRoots(
+          context,
+          allFolders,
+          options,
+          noMediaPathFilter,
+          forceFileSystemCheck,
+          countedKeys,
+          keyResolver,
+        )
       } else {
         // Keep unindexed USB/SD videos discoverable without rescanning the entire
         // primary storage whenever the normal MediaStore-backed library is refreshed.

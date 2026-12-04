@@ -13,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -2441,7 +2440,7 @@ class PlayerViewModel(
 
   fun restartFromBeginning() {
     seekTo(0)
-    runCatching { PlaybackSession.setPropertyBoolean("pause", false) }
+    val _ = runCatching { PlaybackSession.setPropertyBoolean("pause", false) }
   }
 
   val isBrightnessSliderShown = MutableStateFlow(false)
@@ -2977,7 +2976,7 @@ class PlayerViewModel(
     // Clean up any stale ambient shader files left in cacheDir from previous abnormal exits
     appContext.cacheDir
       .listFiles { _, name -> name.startsWith("ambient_") && name.endsWith(".glsl") }
-      ?.forEach { runCatching { it.delete() } }
+      ?.forEach { val _ = runCatching { it.delete() } }
     // Immediately clear old lyrics when a track changes, even without a foreground Activity.
     // Allow mpv to finish publishing the next song's tags before the fallback lookup.
     viewModelScope.launch {
@@ -3415,7 +3414,7 @@ class PlayerViewModel(
     disableAmbientShader()
     mpvCoreReadyState.value = false
     isMpvReadyForCustomButtons = false
-    runCatching { syncplayManager.clearPlayerBindings() }
+    val _ = runCatching { syncplayManager.clearPlayerBindings() }
     mpvStateCollectorsJob?.cancel()
     mpvStateCollectorsJob = null
     androidSystemInfoBridgeJob?.cancel()
@@ -3921,7 +3920,7 @@ class PlayerViewModel(
     ) {
       return true
     }
-    runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
+    val _ = runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
 
     return runCatching {
       PlaybackSession.command("load-script", file.absolutePath)
@@ -3936,30 +3935,33 @@ class PlayerViewModel(
   }
 
   private fun deactivateCustomButtonsScript(target: CustomButtonScriptTarget) {
-    runCatching {
-      PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
-      PlaybackSession.setPropertyString(target.versionProperty, "")
-    }
+    val _ =
+      runCatching {
+        PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
+        PlaybackSession.setPropertyString(target.versionProperty, "")
+      }
   }
 
   private fun deactivateLegacyCustomButtonsScript() {
-    runCatching {
-      PlaybackSession.setPropertyString(legacyCustomButtonsLoadedFlagProperty, "0")
-      PlaybackSession.setPropertyString(legacyCustomButtonsVersionProperty, "")
-    }
+    val _ =
+      runCatching {
+        PlaybackSession.setPropertyString(legacyCustomButtonsLoadedFlagProperty, "0")
+        PlaybackSession.setPropertyString(legacyCustomButtonsVersionProperty, "")
+      }
   }
 
   private fun deleteCustomButtonsScriptFiles(activePaths: Set<String> = emptySet()) {
-    runCatching {
-      val activeNames = activePaths.map { File(it).name }.toSet()
-      val scriptsDir = MpvScriptAssets.generatedDirectory(appContext.filesDir)
-      customButtonScriptTargets.forEach { target ->
-        val file = File(scriptsDir, target.fileName)
-        if (file.exists() && file.name !in activeNames) {
-          file.delete()
+    val _ =
+      runCatching {
+        val activeNames = activePaths.map { File(it).name }.toSet()
+        val scriptsDir = MpvScriptAssets.generatedDirectory(appContext.filesDir)
+        customButtonScriptTargets.forEach { target ->
+          val file = File(scriptsDir, target.fileName)
+          if (file.exists() && file.name !in activeNames) {
+            file.delete()
+          }
         }
       }
-    }
   }
 
   private fun buildCustomButtonsScript(
@@ -4879,7 +4881,7 @@ class PlayerViewModel(
     realtimeSubtitleService.stop()
     if (realtimePlaybackGeneration == PlaybackSession.state.value.generation) {
       (realtimeSubtitleTrackId ?: subtitlePath?.let(::findRealtimeSubtitleTrackId))?.let { trackId ->
-        runCatching { PlaybackSession.command("sub-remove", trackId.toString()) }
+        val _ = runCatching { PlaybackSession.command("sub-remove", trackId.toString()) }
       }
     }
     _isRealtimeSubsActive.value = false
@@ -5014,7 +5016,7 @@ class PlayerViewModel(
           if (activeSid == 0) {
             val firstExternal = subtitleTracks.value.firstOrNull { it.external == true }
             if (firstExternal != null) {
-              runCatching { setTrackSelectionId("sid", firstExternal.id) }
+              val _ = runCatching { setTrackSelectionId("sid", firstExternal.id) }
             }
           }
         }
@@ -6354,12 +6356,13 @@ class PlayerViewModel(
       }.getOrNull() ?: 0f
     currentBrightness.value = systemBrightness
     val currentHost = host ?: return
-    runCatching {
-      currentHost.hostWindow.attributes =
-        currentHost.hostWindow.attributes.apply {
-          screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
-    }
+    val _ =
+      runCatching {
+        currentHost.hostWindow.attributes =
+          currentHost.hostWindow.attributes.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+          }
+      }
   }
 
   fun changeVolumeBy(
@@ -7227,12 +7230,13 @@ class PlayerViewModel(
       _isSnapshotLoading.value = true
       try {
         val includeSubtitles = playerPreferences.includeSubtitlesInSnapshot.get()
-        ScreenshotSaver
-          .save(
-            context = context,
-            settings = ScreenshotSettings.fromPreferences(playerPreferences),
-            includeSubtitles = includeSubtitles,
-          ).getOrThrow()
+        val _ =
+          ScreenshotSaver
+            .save(
+              context = context,
+              settings = ScreenshotSettings.fromPreferences(playerPreferences),
+              includeSubtitles = includeSubtitles,
+            ).getOrThrow()
         withContext(Dispatchers.Main) {
           Toast
             .makeText(
@@ -7467,7 +7471,7 @@ class PlayerViewModel(
             .w("PlayerViewModel", "Failed to get network video metadata", e)
           "" to ""
         } finally {
-          runCatching { retriever.release() }
+          val _ = runCatching { retriever.release() }
           proxy.unregisterStream(streamId)
         }
       }
@@ -8870,7 +8874,7 @@ class PlayerViewModel(
     }
     synchronized(ppRenderLock) {
       ppShaderFiles.forEach { file ->
-        runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", file.absolutePath) }
+        val _ = runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", file.absolutePath) }
         file.delete()
       }
       ppShaderFiles = emptyList()
@@ -8949,7 +8953,7 @@ class PlayerViewModel(
           return@synchronized
         }
         ppShaderFiles.forEach { oldFile ->
-          runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", oldFile.absolutePath) }
+          val _ = runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", oldFile.absolutePath) }
           oldFile.delete()
         }
         writtenFiles.forEach { newFile ->
@@ -9132,7 +9136,7 @@ class PlayerViewModel(
     releaseLyricsPublisher()
     if (hostedInBrowser) {
       // The core, its shaders, subtitle styling and Syncplay bindings belong to the playback owner.
-      runCatching { metadataCache.evictAll() }
+      val _ = runCatching { metadataCache.evictAll() }
       super.onCleared()
       return
     }
@@ -9146,17 +9150,17 @@ class PlayerViewModel(
     // Stop the realtime subtitle service and delete its temp .srt file.
     // Without this the file lingers in cacheDir until the system reclaims
     // it, and the service may keep an active session open.
-    runCatching { stopRealtimeSubtitles(showToastMessage = false) }
+    val _ = runCatching { stopRealtimeSubtitles(showToastMessage = false) }
 
     // The metadataCache (Pair<String, String> entries) is small and
     // bounded at 100 entries, so it is not urgent to clear, but clearing
     // here keeps the working set fresh for the next session.
-    runCatching { metadataCache.evictAll() }
+    val _ = runCatching { metadataCache.evictAll() }
 
-    runCatching { syncplayManager.clearPlayerBindings() }
+    val _ = runCatching { syncplayManager.clearPlayerBindings() }
     _isAmbientLifecycleActive.value = false
-    runCatching { disableAmbientShader() }
-    runCatching { clearPostProcessingShaders() }
+    val _ = runCatching { disableAmbientShader() }
+    val _ = runCatching { clearPostProcessingShaders() }
 
     super.onCleared()
   }

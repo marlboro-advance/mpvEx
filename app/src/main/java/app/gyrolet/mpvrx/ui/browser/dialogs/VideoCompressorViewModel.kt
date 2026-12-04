@@ -506,11 +506,12 @@ class VideoCompressorViewModel(
               "yyyy-MM-dd HH:mm:ss",
             )
           for (format in formats) {
-            runCatching {
-              val sdf = java.text.SimpleDateFormat(format, Locale.US)
-              sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
-              originalDate = sdf.parse(dateString)?.time
-            }
+            val _ =
+              runCatching {
+                val sdf = java.text.SimpleDateFormat(format, Locale.US)
+                sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                originalDate = sdf.parse(dateString)?.time
+              }
             if (originalDate != null) break
           }
         }
@@ -522,7 +523,7 @@ class VideoCompressorViewModel(
           }
         }
       } finally {
-        runCatching { retriever.release() }
+        val _ = runCatching { retriever.release() }
       }
     } catch (_: Exception) {
     }
@@ -1067,7 +1068,7 @@ class VideoCompressorViewModel(
                   progressAvailable = false,
                 )
               }
-              runCatching { compressedFile.delete() }
+              val _ = runCatching { compressedFile.delete() }
               return@launch
             }
 
@@ -1430,7 +1431,7 @@ class VideoCompressorViewModel(
 
       continuation.invokeOnCancellation {
         progressJob.cancel()
-        runCatching { transformer.cancel() }
+        val _ = runCatching { transformer.cancel() }
         activeTransformer = null
       }
 
@@ -2000,12 +2001,13 @@ class VideoCompressorViewModel(
 
   private fun clearCache() {
     viewModelScope.launch(Dispatchers.IO) {
-      runCatching {
-        val outputDir = File(getApplication<Application>().cacheDir, "compressed_videos")
-        if (outputDir.exists()) {
-          outputDir.listFiles()?.forEach { runCatching { it.delete() } }
+      val _ =
+        runCatching {
+          val outputDir = File(getApplication<Application>().cacheDir, "compressed_videos")
+          if (outputDir.exists()) {
+            outputDir.listFiles()?.forEach { val _ = runCatching { it.delete() } }
+          }
         }
-      }
     }
   }
 
@@ -2047,7 +2049,7 @@ class VideoCompressorViewModel(
     } catch (_: Exception) {
       false
     } finally {
-      runCatching { retriever.release() }
+      val _ = runCatching { retriever.release() }
     }
   }
 
@@ -2068,29 +2070,30 @@ class VideoCompressorViewModel(
         MediaStore.Video.Media.DESCRIPTION,
       )
 
-    runCatching {
-      context.contentResolver.query(sourceUri, projection, null, null, null)?.use { cursor ->
-        if (!cursor.moveToFirst()) return@use
-        copyLongColumn(
-          cursor,
-          MediaStore.Video.Media.DATE_ADDED,
-        )?.let { values.put(MediaStore.Video.Media.DATE_ADDED, it) }
-        copyLongColumn(cursor, MediaStore.Video.Media.DATE_MODIFIED)?.let {
-          values.put(MediaStore.Video.Media.DATE_MODIFIED, it)
+    val _ =
+      runCatching {
+        context.contentResolver.query(sourceUri, projection, null, null, null)?.use { cursor ->
+          if (!cursor.moveToFirst()) return@use
+          copyLongColumn(
+            cursor,
+            MediaStore.Video.Media.DATE_ADDED,
+          )?.let { values.put(MediaStore.Video.Media.DATE_ADDED, it) }
+          copyLongColumn(cursor, MediaStore.Video.Media.DATE_MODIFIED)?.let {
+            values.put(MediaStore.Video.Media.DATE_MODIFIED, it)
+          }
+          copyLongColumn(
+            cursor,
+            MediaStore.Video.Media.DATE_TAKEN,
+          )?.let { values.put(MediaStore.Video.Media.DATE_TAKEN, it) }
+          copyStringColumn(cursor, MediaStore.Video.Media.TITLE)?.let { values.put(MediaStore.Video.Media.TITLE, it) }
+          copyStringColumn(cursor, MediaStore.Video.Media.ARTIST)?.let { values.put(MediaStore.Video.Media.ARTIST, it) }
+          copyStringColumn(cursor, MediaStore.Video.Media.ALBUM)?.let { values.put(MediaStore.Video.Media.ALBUM, it) }
+          copyStringColumn(
+            cursor,
+            MediaStore.Video.Media.DESCRIPTION,
+          )?.let { values.put(MediaStore.Video.Media.DESCRIPTION, it) }
         }
-        copyLongColumn(
-          cursor,
-          MediaStore.Video.Media.DATE_TAKEN,
-        )?.let { values.put(MediaStore.Video.Media.DATE_TAKEN, it) }
-        copyStringColumn(cursor, MediaStore.Video.Media.TITLE)?.let { values.put(MediaStore.Video.Media.TITLE, it) }
-        copyStringColumn(cursor, MediaStore.Video.Media.ARTIST)?.let { values.put(MediaStore.Video.Media.ARTIST, it) }
-        copyStringColumn(cursor, MediaStore.Video.Media.ALBUM)?.let { values.put(MediaStore.Video.Media.ALBUM, it) }
-        copyStringColumn(
-          cursor,
-          MediaStore.Video.Media.DESCRIPTION,
-        )?.let { values.put(MediaStore.Video.Media.DESCRIPTION, it) }
       }
-    }
   }
 
   private fun copyLongColumn(

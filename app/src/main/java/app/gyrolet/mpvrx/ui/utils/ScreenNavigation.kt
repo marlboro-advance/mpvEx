@@ -194,7 +194,13 @@ internal fun ScreenNavDisplay(
         // instead of fading through, even when it is transparent for wallpaper.
         slidesPages && targetState.isOpaqueRoot ->
           forwardNavigationTransition(BackAnimationStyle.Peek, direction = 1, speed)
-        wallpaperNeedsFadeThrough && !bothOpaque -> fadeThroughTransition(forward = true, speed, direction, slide = slidesPages)
+        wallpaperNeedsFadeThrough && !bothOpaque ->
+          fadeThroughTransition(
+            forward = true,
+            speed,
+            direction,
+            slide = slidesPages,
+          )
         reduceMotion -> softFadeTransition(speed)
         else -> forwardNavigationTransition(style, direction, speed)
       }
@@ -345,7 +351,8 @@ private fun fadeThroughTransition(
   val duration = navigationDurationMillis(speed)
   val exitDuration = (duration * 0.30f).roundToInt().coerceAtLeast(1)
   val enterDuration = (duration - exitDuration).coerceAtLeast(1)
-  val enterSpec = tween<Float>(durationMillis = enterDuration, delayMillis = exitDuration, easing = NavigationEnterEasing)
+  val enterSpec =
+    tween<Float>(durationMillis = enterDuration, delayMillis = exitDuration, easing = NavigationEnterEasing)
   val enter = fadeIn(enterSpec)
   val exit = fadeOut(tween(durationMillis = exitDuration, easing = NavigationExitEasing))
   if (!slide) return enter togetherWith exit

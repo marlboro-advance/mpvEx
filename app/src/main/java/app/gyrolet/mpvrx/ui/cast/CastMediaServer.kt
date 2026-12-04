@@ -121,8 +121,8 @@ internal class CastMediaServer private constructor(
     }
     return object : FilterInputStream(input) {
       override fun close() {
-        runCatching { super.close() }
-        runCatching { descriptor.close() }
+        val _ = runCatching { super.close() }
+        val _ = runCatching { descriptor.close() }
       }
     }
   }

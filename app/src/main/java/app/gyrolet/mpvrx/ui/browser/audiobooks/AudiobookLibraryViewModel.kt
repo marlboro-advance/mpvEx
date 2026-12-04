@@ -56,17 +56,18 @@ class AudiobookLibraryViewModel(
         val context = getApplication<Application>()
         try {
           (listOfNotNull(folder) + uris).forEach { uri ->
-            runCatching {
-              context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-              )
-            }.recoverCatching {
-              context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-              )
-            }
+            val _ =
+              runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                  uri,
+                  Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+              }.recoverCatching {
+                context.contentResolver.takePersistableUriPermission(
+                  uri,
+                  Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+              }
           }
           AudiobookImporter(
             context,

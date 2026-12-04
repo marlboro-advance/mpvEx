@@ -52,7 +52,11 @@ object UpdateInstaller {
       val previous = UpdateWork.state(context).value
       if (previous.stage == UpdateStage.INSTALLING || previous.stage == UpdateStage.APPROVAL) return@withLock
       if (automatic &&
-        (!previous.automatic || !UpdateWork.automaticAllowed(context, release) || !UpdateWork.safeToInstallAutomatically())
+        (
+          !previous.automatic ||
+            !UpdateWork.automaticAllowed(context, release) ||
+            !UpdateWork.safeToInstallAutomatically()
+        )
       ) {
         return@withLock
       }
@@ -123,7 +127,9 @@ object UpdateInstaller {
           }
           currentCoroutineContext().ensureActive()
           // Recheck after the potentially long APK copy: never interrupt newly started playback.
-          if (automatic && (!UpdateWork.automaticAllowed(context, release) || !UpdateWork.safeToInstallAutomatically())) {
+          if (automatic &&
+            (!UpdateWork.automaticAllowed(context, release) || !UpdateWork.safeToInstallAutomatically())
+          ) {
             UpdateWork.update(context) { it.copy(stage = UpdateStage.READY, sessionId = -1, sessionToken = "") }
             return@withLock
           }
@@ -149,13 +155,15 @@ object UpdateInstaller {
           "Installer session failed; using the system APK installer",
           error,
         )
-        if (sessionId >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+        if (sessionId >= 0) {
+          val _ = runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+        }
         manualInstall(context, release, launch = !automatic && App.isInForeground)
       } finally {
         if (!committed &&
           sessionId >= 0
         ) {
-          runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+          val _ = runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
         }
       }
     }
@@ -239,7 +247,7 @@ object UpdateInstaller {
     if (current.sessionId >=
       0
     ) {
-      runCatching { context.packageManager.packageInstaller.abandonSession(current.sessionId) }
+      val _ = runCatching { context.packageManager.packageInstaller.abandonSession(current.sessionId) }
     }
     approvalIntent = null
     UpdateWork.update(context) {
@@ -286,7 +294,7 @@ object UpdateInstaller {
     if (current.sessionId >=
       0
     ) {
-      runCatching { context.packageManager.packageInstaller.abandonSession(current.sessionId) }
+      val _ = runCatching { context.packageManager.packageInstaller.abandonSession(current.sessionId) }
     }
     UpdateWork.update(context) {
       it.copy(

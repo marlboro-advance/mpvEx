@@ -86,24 +86,25 @@ class LocalServerDiscovery(
         ServerSuggestion("", "127.0.0.1", source = ServerSuggestionSource.LOOPBACK),
       )
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: return addresses
-    runCatching {
-      manager.allNetworks.forEach { network ->
-        val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-          !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        ) {
-          return@forEach
-        }
-        manager.getLinkProperties(network)?.linkAddresses.orEmpty().forEach { link ->
-          val address = link.address
-          if (!address.isLoopbackAddress && !address.isAnyLocalAddress && !address.isLinkLocalAddress) {
-            address.hostAddress?.let {
-              addresses += ServerSuggestion("", it, source = ServerSuggestionSource.DEVICE)
+    val _ =
+      runCatching {
+        manager.allNetworks.forEach { network ->
+          val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
+          if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+          ) {
+            return@forEach
+          }
+          manager.getLinkProperties(network)?.linkAddresses.orEmpty().forEach { link ->
+            val address = link.address
+            if (!address.isLoopbackAddress && !address.isAnyLocalAddress && !address.isLinkLocalAddress) {
+              address.hostAddress?.let {
+                addresses += ServerSuggestion("", it, source = ServerSuggestionSource.DEVICE)
+              }
             }
           }
         }
       }
-    }
     return addresses.distinctBy { it.host }
   }
 
@@ -279,7 +280,7 @@ class LocalServerDiscovery(
                   handler.post {
                     unavailable = true
                     emit()
-                    runCatching { manager.stopServiceDiscovery(this) }
+                    val _ = runCatching { manager.stopServiceDiscovery(this) }
                   }
                 }
 
@@ -318,12 +319,12 @@ class LocalServerDiscovery(
         sweepScan?.cancel()
         handler.post {
           handler.removeCallbacks(finish)
-          listeners.forEach { runCatching { manager.stopServiceDiscovery(it) } }
+          listeners.forEach { val _ = runCatching { manager.stopServiceDiscovery(it) } }
           if (Build.VERSION.SDK_INT >= 34) {
-            resolving?.let { runCatching { manager.stopServiceResolution(it) } }
+            resolving?.let { val _ = runCatching { manager.stopServiceResolution(it) } }
           }
           pending.clear()
-          runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
+          val _ = runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
         }
       }
     }

@@ -62,7 +62,6 @@ import app.gyrolet.mpvrx.domain.fonts.GoogleFontsRepository
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.DEFAULT_SUBTITLE_FONT_FAMILY
 import app.gyrolet.mpvrx.preferences.LEGACY_DEFAULT_SUBTITLE_FONT_FAMILY
-import app.gyrolet.mpvrx.preferences.MpvConfigControlledFeatures
 import app.gyrolet.mpvrx.preferences.SubtitlesPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.components.AppPickerSheet
@@ -401,7 +400,6 @@ object SubtitlesPreferencesScreen : ScrollableSettingsScreen {
                   )
                 },
               )
-
 
               val secondaryPinchZoom by preferences.secondarySubPinchZoom.collectAsState()
               SwitchPreference(

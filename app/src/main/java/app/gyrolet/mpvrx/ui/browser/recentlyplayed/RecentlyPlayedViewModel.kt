@@ -472,7 +472,7 @@ class RecentlyPlayedViewModel(
       if (file.exists() && file.canRead()) {
         video
       } else {
-        runCatching { recentlyPlayedRepository.deleteByFilePath(video.path) }
+        val _ = runCatching { recentlyPlayedRepository.deleteByFilePath(video.path) }
         null
       }
     }

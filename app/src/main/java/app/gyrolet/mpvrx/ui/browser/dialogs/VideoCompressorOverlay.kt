@@ -337,14 +337,15 @@ fun VideoCompressorOverlay(
       },
       onShare = {
         scope.launch {
-          runCatching {
-            val sendIntent =
-              Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, infoText)
-              }
-            context.startActivity(Intent.createChooser(sendIntent, "Share device info"))
-          }
+          val _ =
+            runCatching {
+              val sendIntent =
+                Intent(Intent.ACTION_SEND).apply {
+                  type = "text/plain"
+                  putExtra(Intent.EXTRA_TEXT, infoText)
+                }
+              context.startActivity(Intent.createChooser(sendIntent, "Share device info"))
+            }
         }
       },
     )
@@ -1262,7 +1263,7 @@ private fun CompressorProgressSurface(
             retriever.setDataSource(context, sourceUri)
             retriever.getFrameAtTime(0)?.toSafeImageBitmap()
           } finally {
-            runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
           }
         }.getOrNull()
       }

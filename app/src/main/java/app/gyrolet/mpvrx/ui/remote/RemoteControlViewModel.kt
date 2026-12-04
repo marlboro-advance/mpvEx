@@ -343,7 +343,7 @@ class RemoteControlViewModel(
 
   private fun closeSocket() {
     activeChannel = null
-    activeSocket?.let { runCatching { it.close() } }
+    activeSocket?.let { val _ = runCatching { it.close() } }
     activeSocket = null
   }
 
@@ -468,14 +468,15 @@ private fun discoverRemoteTvs(context: Context): Flow<List<DiscoveredTv>> =
 
     trySend(emptyList())
     handler.post {
-      runCatching { manager.discoverServices(REMOTE_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener) }
+      val _ =
+        runCatching { manager.discoverServices(REMOTE_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener) }
     }
     awaitClose {
       handler.post {
         closed = true
         pending.clear()
-        runCatching { manager.stopServiceDiscovery(discoveryListener) }
-        runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
+        val _ = runCatching { manager.stopServiceDiscovery(discoveryListener) }
+        val _ = runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
       }
     }
   }

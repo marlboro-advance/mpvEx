@@ -234,13 +234,14 @@ object CustomButtonScreen : ScrollableSettingsScreen {
           buttonSlots.clear()
           buttonSlots.addAll(slots)
         }.onFailure {
-          runCatching {
-            val old: List<CustomButton> = Json.decodeFromString(jsonString)
-            val slots = MutableList<CustomButton?>(8) { null }
-            old.forEachIndexed { i, b -> if (i < 8) slots[i] = b }
-            buttonSlots.clear()
-            buttonSlots.addAll(slots)
-          }
+          val _ =
+            runCatching {
+              val old: List<CustomButton> = Json.decodeFromString(jsonString)
+              val slots = MutableList<CustomButton?>(8) { null }
+              old.forEachIndexed { i, b -> if (i < 8) slots[i] = b }
+              buttonSlots.clear()
+              buttonSlots.addAll(slots)
+            }
         }
       }
     }

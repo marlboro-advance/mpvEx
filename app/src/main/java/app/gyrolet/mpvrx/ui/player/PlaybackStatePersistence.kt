@@ -94,13 +94,14 @@ internal object PlaybackStatePersistence {
       manualAudioId = manualAudioId,
       externalAudio = snapshot.externalAudio.ifBlank { oldState?.externalAudio.orEmpty() },
       hasBeenWatched =
-        !snapshot.isAudio && isWatched(
-          oldState = oldState,
-          currentPosition = snapshot.currentPosition,
-          lastPosition = lastPosition,
-          duration = duration,
-          watchedThreshold = watchedThreshold,
-        ),
+        !snapshot.isAudio &&
+          isWatched(
+            oldState = oldState,
+            currentPosition = snapshot.currentPosition,
+            lastPosition = lastPosition,
+            duration = duration,
+            watchedThreshold = watchedThreshold,
+          ),
     )
   }
 

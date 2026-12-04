@@ -172,7 +172,7 @@ object SubtitleArchiveExtractor {
       Archive.readOpenMemory(archive, ByteBuffer.wrap(bytes))
       return operation(archive)
     } finally {
-      runCatching { Archive.free(archive) }
+      val _ = runCatching { Archive.free(archive) }
     }
   }
 

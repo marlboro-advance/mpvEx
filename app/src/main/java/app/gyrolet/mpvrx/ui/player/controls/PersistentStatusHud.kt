@@ -219,7 +219,7 @@ private fun rememberHudBatteryLevel(): Int {
       }
     // BATTERY_CHANGED is a protected system broadcast and supplies the initial sticky value.
     context.registerReceiver(receiver, filter)
-    onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    onDispose { val _ = runCatching { context.unregisterReceiver(receiver) } }
   }
   return level
 }

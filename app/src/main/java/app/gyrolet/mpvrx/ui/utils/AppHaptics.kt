@@ -125,7 +125,7 @@ private object AppVibration {
     }.getOrDefault(false)
 
   fun cancel() {
-    runCatching { VibratorManager.stopVibrate() }
+    val _ = runCatching { VibratorManager.stopVibrate() }
     lastTickAt = Long.MIN_VALUE
   }
 }

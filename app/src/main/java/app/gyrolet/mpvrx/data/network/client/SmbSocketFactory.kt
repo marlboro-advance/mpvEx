@@ -49,7 +49,7 @@ internal class SmbSocketFactory(
       socket.connect(remote, connectTimeoutMillis)
       return socket
     } catch (error: Throwable) {
-      runCatching { socket.close() }
+      val _ = runCatching { socket.close() }
       throw error
     }
   }

@@ -47,7 +47,7 @@ internal object MediaStoreThumbnailLoader {
         continuation.invokeOnCancellation {
           signal.cancel()
           legacyRequest.get()?.let { (videoId, groupId) ->
-            runCatching { MediaStore.Video.Thumbnails.cancelThumbnailRequest(resolver, videoId, groupId) }
+            val _ = runCatching { MediaStore.Video.Thumbnails.cancelThumbnailRequest(resolver, videoId, groupId) }
           }
         }
         try {

@@ -204,7 +204,8 @@ internal fun PlaybackSession.PropertyReader.notificationFormatLabel(localize: (A
   val fileBitDepth = string("metadata/by-key/BITS_PER_SAMPLE") ?: string("metadata/by-key/bits_per_sample")
   val bitsPerSample =
     fileBitDepth?.takeIf {
-      !audio.flag("external") && node("track-list")?.asArray()?.count { track -> track["type"]?.asString() == "audio" } == 1
+      !audio.flag("external") &&
+        node("track-list")?.asArray()?.count { track -> track["type"]?.asString() == "audio" } == 1
     }
   val format =
     resolveAudioFormatInfo(
@@ -216,7 +217,9 @@ internal fun PlaybackSession.PropertyReader.notificationFormatLabel(localize: (A
       trackMetadata = audio["metadata"]?.asMap()?.mapValues { (_, value) -> value.asString() },
     ) ?: return null
   return when (format.quality) {
-    AudioQuality.HiRes, AudioQuality.Lossless, AudioQuality.Lossy -> "${format.codecLabel} \u00B7 ${localize(format.quality)}"
+    AudioQuality.HiRes, AudioQuality.Lossless, AudioQuality.Lossy -> "${format.codecLabel} \u00B7 ${localize(
+      format.quality,
+    )}"
     AudioQuality.Dsd, AudioQuality.Unknown -> format.codecLabel
   }
 }
@@ -401,7 +404,11 @@ internal fun subtitleBadge(
   title: String?,
 ): PlaybackFormatBadge? =
   when {
-    codec.orEmpty().trim().lowercase(Locale.ROOT).replace('-', '_') in CAPTION_CODECS ->
+    codec
+      .orEmpty()
+      .trim()
+      .lowercase(Locale.ROOT)
+      .replace('-', '_') in CAPTION_CODECS ->
       PlaybackFormatBadge("CC", "symbols/cc.svg")
     hearingImpaired || SDH_TITLE.containsMatchIn(title.orEmpty()) -> PlaybackFormatBadge("SDH", "symbols/sdh.svg")
     else -> null

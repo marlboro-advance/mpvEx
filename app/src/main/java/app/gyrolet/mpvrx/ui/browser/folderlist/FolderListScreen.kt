@@ -369,12 +369,13 @@ object FolderListScreen : Screen {
         contract = ActivityResultContracts.OpenDocument(),
       ) { uri ->
         uri?.let {
-          runCatching {
-            context.contentResolver.takePersistableUriPermission(
-              it,
-              Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-          }
+          val _ =
+            runCatching {
+              context.contentResolver.takePersistableUriPermission(
+                it,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+              )
+            }
           MediaUtils.playFile(it.toString(), context, "open_file")
         }
       }
@@ -557,12 +558,13 @@ object FolderListScreen : Screen {
         contract = OpenDocumentTreeContract(),
       ) { uri ->
         if (uri == null || operationType.value == null) return@rememberLauncherForActivityResult
-        runCatching {
-          context.contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-          )
-        }
+        val _ =
+          runCatching {
+            context.contentResolver.takePersistableUriPermission(
+              uri,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+          }
         progressDialogOpen.value = true
         coroutineScope.launch {
           val selectedFolders = selectionManager.getSelectedItems()

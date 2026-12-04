@@ -232,17 +232,18 @@ class TorrentSelectionViewModel(
           artwork = updatedArtwork,
           isLookingUpArtwork = false,
         )
-      runCatching {
-        streamEntryRepository.updateTorrentArtwork(
-          infoHash = catalog.infoHash,
-          title = updatedArtwork.title,
-          posterUrl = updatedArtwork.posterUrl,
-          backdropUrl = updatedArtwork.backdropUrl,
-          overview = updatedArtwork.description,
-          releaseYear = updatedArtwork.releaseYear,
-          mediaType = updatedArtwork.mediaType,
-        )
-      }
+      val _ =
+        runCatching {
+          streamEntryRepository.updateTorrentArtwork(
+            infoHash = catalog.infoHash,
+            title = updatedArtwork.title,
+            posterUrl = updatedArtwork.posterUrl,
+            backdropUrl = updatedArtwork.backdropUrl,
+            overview = updatedArtwork.description,
+            releaseYear = updatedArtwork.releaseYear,
+            mediaType = updatedArtwork.mediaType,
+          )
+        }
     }
   }
 

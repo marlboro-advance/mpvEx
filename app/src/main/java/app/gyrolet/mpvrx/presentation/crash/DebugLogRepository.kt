@@ -322,7 +322,7 @@ internal object AppLogFile {
         } catch (error: Exception) {
           // Storage full or unavailable: drop the line in hand and try again later rather than
           // stop for the rest of the session. Only logcat, as the app log would feed this writer again.
-          runCatching { writer?.close() }
+          val _ = runCatching { writer?.close() }
           writer = null
           if (failures++ == 0) AndroidLog.w(AppLogging.DEFAULT_TAG, "Could not write the app log file", error)
           Thread.sleep(minOf(MAX_RETRY_DELAY_MS, 1_000L shl minOf(failures, 6)))
@@ -397,10 +397,11 @@ internal object AppLogging {
       Timber.plant(BufferTree, Timber.DebugTree())
       // printStackTrace() and println() bypass Log; keep their lines too. No autoflush: flushing
       // Android's original streams would log partial lines and, on older versions, blank ones.
-      runCatching {
-        System.setOut(PrintStream(LineCapturingStream(System.out, STDOUT_TAG, AndroidLog.INFO), false, "UTF-8"))
-        System.setErr(PrintStream(LineCapturingStream(System.err, STDERR_TAG, AndroidLog.WARN), false, "UTF-8"))
-      }
+      val _ =
+        runCatching {
+          System.setOut(PrintStream(LineCapturingStream(System.out, STDOUT_TAG, AndroidLog.INFO), false, "UTF-8"))
+          System.setErr(PrintStream(LineCapturingStream(System.err, STDERR_TAG, AndroidLog.WARN), false, "UTF-8"))
+        }
       installed = true
     }
   }

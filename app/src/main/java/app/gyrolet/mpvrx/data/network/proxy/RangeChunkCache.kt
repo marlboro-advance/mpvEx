@@ -118,7 +118,9 @@ internal class RangeChunkCache(
             false
           }
         }
-      if (closeNow) runCatching { stream.close() }
+      if (closeNow) {
+        val _ = runCatching { stream.close() }
+      }
       return !closeNow
     }
 
@@ -138,7 +140,7 @@ internal class RangeChunkCache(
           cancelled = true
           stream.also { stream = null }
         }
-      active?.let { runCatching { it.close() } }
+      active?.let { val _ = runCatching { it.close() } }
     }
   }
 
@@ -230,7 +232,7 @@ internal class RangeChunkCache(
       if (disposed || resident.containsKey(Key(path, index))) return
     }
     if (fillGate.availablePermits() < fillConcurrency) return
-    runCatching { obtain(path, index, start, capacity, scope, load) }
+    val _ = runCatching { obtain(path, index, start, capacity, scope, load) }
   }
 
   fun dispose() {

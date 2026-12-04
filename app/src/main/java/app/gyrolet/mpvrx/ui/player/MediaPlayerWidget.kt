@@ -502,7 +502,7 @@ class MediaPlayerWidget : AppWidgetProvider() {
           return views
         }
 
-        runCatching { manager.updateAppWidget(id, pillViews(cached)) }
+        val _ = runCatching { manager.updateAppWidget(id, pillViews(cached)) }
         if (cached == null && uri != null) {
           val source = repository.getArtwork(item?.originalUri, item?.artworkUri, item?.isDefinitelyAudioOnly() == true)
           if (source != null && pillUpdates.get() == update && revision == repository.cacheRevision.value) {
@@ -512,7 +512,7 @@ class MediaPlayerWidget : AppWidgetProvider() {
               }
             pillArtworkCache.put(checkNotNull(key), composed)
             if (pillUpdates.get() == update) {
-              runCatching { manager.updateAppWidget(id, pillViews(composed)) }
+              val _ = runCatching { manager.updateAppWidget(id, pillViews(composed)) }
             }
           }
         }

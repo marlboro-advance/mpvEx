@@ -106,7 +106,7 @@ class AndroidPreferenceStore(
       defaultValue = defaultValue,
       serializer = serializer,
       deserializer = deserializer,
-    ).also { declare(key, PreferenceKind.STRING) { text -> deserializer(text) } }
+    ).also { declare(key, PreferenceKind.STRING) { text -> val _ = deserializer(text) } }
 
   override fun getAll(): Map<String, *> = sharedPreferences.all ?: emptyMap<String, Any>()
 

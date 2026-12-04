@@ -167,7 +167,7 @@ internal fun TvPlayerControls(
     if (controlsShown && !overlayOpen) {
       // Wait for the controls to be attached before asking for focus.
       withFrameNanos { }
-      runCatching { playFocusRequester.requestFocus() }
+      val _ = runCatching { playFocusRequester.requestFocus() }
     }
   }
 

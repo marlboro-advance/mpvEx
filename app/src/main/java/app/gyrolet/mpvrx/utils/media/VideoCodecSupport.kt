@@ -59,26 +59,27 @@ object VideoCodecSupportInspector {
 
   private val decoderCapabilities by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
     val capabilities = mutableMapOf<String, MutableList<DecoderCapability>>()
-    runCatching {
-      MediaCodecList(MediaCodecList.ALL_CODECS)
-        .codecInfos
-        .asSequence()
-        .filterNot { it.isEncoder }
-        .forEach { codecInfo ->
-          val isHardware = isHardwareDecoder(codecInfo)
-          codecInfo.supportedTypes.forEach { mimeType ->
-            val key = mimeType.lowercase()
-            val videoCapabilities =
-              runCatching { codecInfo.getCapabilitiesForType(mimeType).videoCapabilities }.getOrNull()
-            capabilities.getOrPut(key, ::mutableListOf).add(
-              DecoderCapability(
-                isHardware = isHardware,
-                videoCapabilities = videoCapabilities,
-              ),
-            )
+    val _ =
+      runCatching {
+        MediaCodecList(MediaCodecList.ALL_CODECS)
+          .codecInfos
+          .asSequence()
+          .filterNot { it.isEncoder }
+          .forEach { codecInfo ->
+            val isHardware = isHardwareDecoder(codecInfo)
+            codecInfo.supportedTypes.forEach { mimeType ->
+              val key = mimeType.lowercase()
+              val videoCapabilities =
+                runCatching { codecInfo.getCapabilitiesForType(mimeType).videoCapabilities }.getOrNull()
+              capabilities.getOrPut(key, ::mutableListOf).add(
+                DecoderCapability(
+                  isHardware = isHardware,
+                  videoCapabilities = videoCapabilities,
+                ),
+              )
+            }
           }
-        }
-    }
+      }
     capabilities
   }
 

@@ -407,8 +407,10 @@ object PlaybackSession : MPVLib.EventObserver {
   private val observers = CopyOnWriteArraySet<MPVLib.EventObserver>()
   private val _state = MutableStateFlow(PlaybackSessionState())
   private val sleepTimerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
   @Volatile private var pendingAsyncStopJob: Job? = null
   private var sleepTimerJob: Job? = null
   private val _sleepTimerRemaining = MutableStateFlow(0)
@@ -773,8 +775,10 @@ object PlaybackSession : MPVLib.EventObserver {
           updateState { it.copy(phase = PlaybackPhase.IDLE, paused = true, error = null) }
           true
         } catch (error: Throwable) {
-          runCatching { unregisterNativeObserver() }
-          if (coreCreated) runCatching { MPVLib.destroy() }
+          val _ = runCatching { unregisterNativeObserver() }
+          if (coreCreated) {
+            val _ = runCatching { MPVLib.destroy() }
+          }
           initialized = false
           nativeCoreReady = false
           resetStatisticsState()
@@ -1076,7 +1080,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
   private fun detachOsdSurfaceLocked() {
     // Move a direct Dolby Vision track back to the GPU output before its overlay disappears.
-    runCatching { setDolbyVisionOutputLocked("configured") }
+    val _ = runCatching { setDolbyVisionOutputLocked("configured") }
     runCatching { DolbyVisionDirect.detachOsdSurface() }
       .onFailure { error -> Log.w(TAG, "Could not detach the OSD layer Surface", error) }
     attachedOsdOwner = null
@@ -1306,7 +1310,7 @@ object PlaybackSession : MPVLib.EventObserver {
     // Stop/quit must silence the native audio output before its decoder/output queues are torn
     // down, so no buffered tail escapes after the Activity has already disappeared.
     beginPlaybackTransitionAudioGuardLocked(canRestore = false)
-    runCatching { MPVLib.setPropertyBoolean("pause", true) }
+    val _ = runCatching { MPVLib.setPropertyBoolean("pause", true) }
     pendingStopClearQueue = clearQueue
     updateState {
       it.copy(
@@ -1486,11 +1490,13 @@ object PlaybackSession : MPVLib.EventObserver {
     supersededStopGeneration = 0L
     clearPlaybackTransitionAudioGuardLocked(restoreMute = false)
     if (!nativeShutdown) {
-      runCatching { MPVLib.setPropertyBoolean("mute", true) }
-      runCatching { MPVLib.setPropertyBoolean("pause", true) }
-      runCatching { MPVLib.setPropertyString("vo", "null") }
-      runCatching { MPVLib.detachSurface() }
-      if (attachedOsdOwner != null) runCatching { DolbyVisionDirect.detachOsdSurface() }
+      val _ = runCatching { MPVLib.setPropertyBoolean("mute", true) }
+      val _ = runCatching { MPVLib.setPropertyBoolean("pause", true) }
+      val _ = runCatching { MPVLib.setPropertyString("vo", "null") }
+      val _ = runCatching { MPVLib.detachSurface() }
+      if (attachedOsdOwner != null) {
+        val _ = runCatching { DolbyVisionDirect.detachOsdSurface() }
+      }
     }
     rendererOutputReady = false
     attachedSurfaceOwner = null
@@ -1502,7 +1508,7 @@ object PlaybackSession : MPVLib.EventObserver {
     loadedUserScriptsLocation = null
     attachedSurfaceWidth = 0
     attachedSurfaceHeight = 0
-    runCatching { unregisterNativeObserver() }
+    val _ = runCatching { unregisterNativeObserver() }
     runCatching { MPVLib.destroy() }
       .onFailure { error -> Log.e(TAG, "Failed to destroy libmpv", error) }
     releaseActiveNetworkStreamLocked()
@@ -2940,12 +2946,13 @@ object PlaybackSession : MPVLib.EventObserver {
       failedAutoEqGeneration = _state.value.generation
       autoEqUnavailableState.value = true
       appliedAutoEqFilter = null
-      runCatching {
-        val filters = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
-        if (filters.any { (it["label"] as? JsonPrimitive)?.content == AutoEq.FILTER_LABEL }) {
-          MPVLib.command("af", "remove", "@${AutoEq.FILTER_LABEL}")
+      val _ =
+        runCatching {
+          val filters = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
+          if (filters.any { (it["label"] as? JsonPrimitive)?.content == AutoEq.FILTER_LABEL }) {
+            MPVLib.command("af", "remove", "@${AutoEq.FILTER_LABEL}")
+          }
         }
-      }
       Log.w(TAG, "Unable to update AutoEq", error)
     }
   }
@@ -3092,7 +3099,7 @@ object PlaybackSession : MPVLib.EventObserver {
     propNode.emit(property, null)
     if (property == "audio-params" || property == "audio-out-params") applySpatialAudioLocked()
     if (property in BUFFERING_STATUS_PROPERTIES) refreshBufferingState()
-    observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property) } }
+    observerSnapshot().forEach { observer -> val _ = runCatching { observer.eventProperty(property) } }
   }
 
   override fun eventProperty(
@@ -3108,7 +3115,7 @@ object PlaybackSession : MPVLib.EventObserver {
     }
     propLong.emit(property, value)
     propInt.emit(property, value.toInt())
-    observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
+    observerSnapshot().forEach { observer -> val _ = runCatching { observer.eventProperty(property, value) } }
   }
 
   override fun eventProperty(
@@ -3121,7 +3128,7 @@ object PlaybackSession : MPVLib.EventObserver {
     if (property == "eof-reached" && !value) sleepTimerEofGeneration = null
     propBoolean.emit(property, effectiveValue)
     if (property in BUFFERING_STATUS_PROPERTIES) refreshBufferingState()
-    observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, effectiveValue) } }
+    observerSnapshot().forEach { observer -> val _ = runCatching { observer.eventProperty(property, effectiveValue) } }
   }
 
   override fun eventProperty(
@@ -3129,7 +3136,7 @@ object PlaybackSession : MPVLib.EventObserver {
     value: String,
   ) {
     propString.emit(property, value)
-    observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
+    observerSnapshot().forEach { observer -> val _ = runCatching { observer.eventProperty(property, value) } }
   }
 
   override fun eventProperty(
@@ -3146,7 +3153,7 @@ object PlaybackSession : MPVLib.EventObserver {
     }
     propDouble.emit(property, value)
     propFloat.emit(property, value.toFloat())
-    observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
+    observerSnapshot().forEach { observer -> val _ = runCatching { observer.eventProperty(property, value) } }
   }
 
   override fun eventProperty(
@@ -3163,7 +3170,7 @@ object PlaybackSession : MPVLib.EventObserver {
     }
     propNode.emit(property, value)
     if (property == "audio-params" || property == "audio-out-params") applySpatialAudioLocked()
-    observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
+    observerSnapshot().forEach { observer -> val _ = runCatching { observer.eventProperty(property, value) } }
   }
 
   override fun event(
@@ -3194,7 +3201,7 @@ object PlaybackSession : MPVLib.EventObserver {
           MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
             val current = _state.value
             if (current.phase == PlaybackPhase.STOPPING) {
-              runCatching { MPVLib.command("stop") }
+              val _ = runCatching { MPVLib.command("stop") }
               return@withLock true
             }
             supersededStopGeneration = 0L
@@ -3284,7 +3291,9 @@ object PlaybackSession : MPVLib.EventObserver {
               ) {
                 // mpv is paused here, so no audio is flowing: safe to unmute now, then start.
                 clearPlaybackTransitionAudioGuardLocked(restoreMute = true)
-                if (releaseHold) runCatching { MPVLib.setPropertyBoolean("pause", desiredPaused) }
+                if (releaseHold) {
+                  val _ = runCatching { MPVLib.setPropertyBoolean("pause", desiredPaused) }
+                }
               } else {
                 schedulePlaybackTransitionAudioGuardRestoreLocked(PLAYBACK_TRANSITION_AUDIO_RESTORE_DELAY_MS)
               }
@@ -3310,7 +3319,7 @@ object PlaybackSession : MPVLib.EventObserver {
             }
             if (current.phase == PlaybackPhase.STOPPING) {
               if (reason == EndFileReason.REDIRECT) {
-                runCatching { MPVLib.command("stop") }
+                val _ = runCatching { MPVLib.command("stop") }
               } else {
                 finalizeStopLocked()
               }
@@ -3377,7 +3386,9 @@ object PlaybackSession : MPVLib.EventObserver {
       }
 
     if (shouldForward) {
-      (shutdownObservers ?: observerSnapshot()).forEach { observer -> runCatching { observer.event(eventId, data) } }
+      (shutdownObservers ?: observerSnapshot()).forEach { observer ->
+        val _ = runCatching { observer.event(eventId, data) }
+      }
     }
   }
 
@@ -3471,9 +3482,10 @@ object PlaybackSession : MPVLib.EventObserver {
       propDouble.emit(property, value)
       propFloat.emit(property, value?.toFloat())
       observerSnapshot().forEach { observer ->
-        runCatching {
-          if (value == null) observer.eventProperty(property) else observer.eventProperty(property, value)
-        }
+        val _ =
+          runCatching {
+            if (value == null) observer.eventProperty(property) else observer.eventProperty(property, value)
+          }
       }
     }
   }
@@ -3516,7 +3528,7 @@ object PlaybackSession : MPVLib.EventObserver {
     if (playbackTransitionAudioGuardPreviousMute == null) {
       playbackTransitionAudioGuardPreviousMute = MPVLib.getPropertyBoolean("mute") ?: false
     }
-    runCatching { MPVLib.setPropertyBoolean("mute", true) }
+    val _ = runCatching { MPVLib.setPropertyBoolean("mute", true) }
     playbackTransitionAudioGuardCanRestore = canRestore
     playbackTransitionStartHold = false
     playbackTransitionAudioGuardToken++
@@ -3543,7 +3555,7 @@ object PlaybackSession : MPVLib.EventObserver {
     playbackTransitionStartHold = false
     playbackTransitionAudioGuardToken++
     if (restoreMute && initialized && previousMute != null) {
-      runCatching { MPVLib.setPropertyBoolean("mute", previousMute) }
+      val _ = runCatching { MPVLib.setPropertyBoolean("mute", previousMute) }
     }
   }
 
@@ -3557,7 +3569,7 @@ object PlaybackSession : MPVLib.EventObserver {
           }
           clearPlaybackTransitionAudioGuardLocked(restoreMute = true)
           if (_state.value.phase != PlaybackPhase.STOPPING) {
-            runCatching { MPVLib.setPropertyBoolean("pause", desiredPaused) }
+            val _ = runCatching { MPVLib.setPropertyBoolean("pause", desiredPaused) }
           }
         }
       },
@@ -3804,10 +3816,11 @@ object PlaybackSession : MPVLib.EventObserver {
       detachedDecoderRestore = saved
     }.onFailure { error ->
       Log.w(TAG, "Could not switch the detached video track to light decoding", error)
-      runCatching {
-        MPVLib.setPropertyString("hwdec", saved.hwdec)
-        MPVLib.setPropertyString("vd-lavc-skipframe", saved.skipFrame)
-      }
+      val _ =
+        runCatching {
+          MPVLib.setPropertyString("hwdec", saved.hwdec)
+          MPVLib.setPropertyString("vd-lavc-skipframe", saved.skipFrame)
+        }
     }
   }
 

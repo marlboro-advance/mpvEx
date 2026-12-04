@@ -103,7 +103,7 @@ object TvRemoteServer {
     id: String,
   ) {
     RemoteControlStore(context).removePairedPhone(id)
-    sessions.entries.filter { it.value == id }.forEach { runCatching { it.key.close() } }
+    sessions.entries.filter { it.value == id }.forEach { val _ = runCatching { it.key.close() } }
     _revision.update { it + 1 }
   }
 
@@ -129,11 +129,11 @@ object TvRemoteServer {
       _address.value = null
       pendingDecision?.complete(false)
     }
-    runCatching { server?.close() }
-    sessions.keys.forEach { runCatching { it.close() } }
+    val _ = runCatching { server?.close() }
+    sessions.keys.forEach { val _ = runCatching { it.close() } }
     if (listener != null) {
       context.getSystemService(NsdManager::class.java)?.let { manager ->
-        runCatching { manager.unregisterService(listener) }
+        val _ = runCatching { manager.unregisterService(listener) }
       }
     }
   }
@@ -146,7 +146,7 @@ object TvRemoteServer {
         server.bind(InetSocketAddress(port), MAX_CONNECTIONS)
         return server
       } catch (error: IOException) {
-        runCatching { server.close() }
+        val _ = runCatching { server.close() }
         Log.w(TAG, "Remote control port $port unavailable", error)
       }
     }
@@ -165,7 +165,7 @@ object TvRemoteServer {
           break
         }
       if (sessions.size >= MAX_CONNECTIONS) {
-        runCatching { client.close() }
+        val _ = runCatching { client.close() }
         continue
       }
       sessions[client] = ""
@@ -176,7 +176,7 @@ object TvRemoteServer {
           Log.d(TAG, "Remote session ended: ${error.javaClass.simpleName}")
         } finally {
           sessions.remove(client)
-          runCatching { client.close() }
+          val _ = runCatching { client.close() }
         }
       }
     }

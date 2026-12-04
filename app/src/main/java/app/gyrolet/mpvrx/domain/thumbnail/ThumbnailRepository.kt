@@ -377,7 +377,7 @@ class ThumbnailRepository(
               val file = File(if (network) networkDiskDir else localDiskDir, keyToFileName(key))
               if (!file.isFile) return@mapNotNull null
               val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-              runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
+              val _ = runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
               Triple(key, file, bounds)
             }
           entries.firstOrNull { (_, _, bounds) -> bounds.outWidth > 0 && bounds.outHeight > 0 } ?: entries.firstOrNull()
@@ -695,41 +695,42 @@ class ThumbnailRepository(
     }
 
     // Query MediaStore which is indexed by Android
-    runCatching {
-      val projection =
-        arrayOf(
-          MediaStore.Video.Media.DURATION,
-          MediaStore.Video.Media.SIZE,
-          MediaStore.Video.Media.DATE_MODIFIED,
-        )
-      val cursor =
-        when {
-          video.uri.scheme == "content" &&
-            video.uri.authority == MediaStore.AUTHORITY -> {
-            context.contentResolver.query(video.uri, projection, null, null, null)
+    val _ =
+      runCatching {
+        val projection =
+          arrayOf(
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DATE_MODIFIED,
+          )
+        val cursor =
+          when {
+            video.uri.scheme == "content" &&
+              video.uri.authority == MediaStore.AUTHORITY -> {
+              context.contentResolver.query(video.uri, projection, null, null, null)
+            }
+            file != null -> {
+              context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                "${MediaStore.Video.Media.DATA} = ?",
+                arrayOf(source),
+                null,
+              )
+            }
+            else -> null
           }
-          file != null -> {
-            context.contentResolver.query(
-              MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-              projection,
-              "${MediaStore.Video.Media.DATA} = ?",
-              arrayOf(source),
-              null,
-            )
+        cursor?.use { c ->
+          if (c.moveToFirst()) {
+            val durCol = c.getColumnIndex(MediaStore.Video.Media.DURATION)
+            val sizeCol = c.getColumnIndex(MediaStore.Video.Media.SIZE)
+            val dateCol = c.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
+            if (durCol >= 0 && duration <= 0L) duration = c.getLong(durCol)
+            if (sizeCol >= 0 && size <= 0L) size = c.getLong(sizeCol)
+            if (dateCol >= 0 && dateModified <= 0L) dateModified = c.getLong(dateCol)
           }
-          else -> null
-        }
-      cursor?.use { c ->
-        if (c.moveToFirst()) {
-          val durCol = c.getColumnIndex(MediaStore.Video.Media.DURATION)
-          val sizeCol = c.getColumnIndex(MediaStore.Video.Media.SIZE)
-          val dateCol = c.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
-          if (durCol >= 0 && duration <= 0L) duration = c.getLong(durCol)
-          if (sizeCol >= 0 && size <= 0L) size = c.getLong(sizeCol)
-          if (dateCol >= 0 && dateModified <= 0L) dateModified = c.getLong(dateCol)
         }
       }
-    }
 
     val resolved = ResolvedMetadata(size, dateModified, duration)
     localMetadataCache[source] = resolved
@@ -849,9 +850,10 @@ class ThumbnailRepository(
           setLocalDataSource(retriever, video)
           EmbeddedArtworkResolver.decodeRetrieverArtwork(retriever, maxSize = maxSize)
         } finally {
-          runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
-          }
+          val _ =
+            runCatching {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
+            }
         }
       }.getOrNull()
     return (

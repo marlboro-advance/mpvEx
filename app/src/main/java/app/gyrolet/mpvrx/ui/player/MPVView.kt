@@ -10,7 +10,6 @@
 package app.gyrolet.mpvrx.ui.player
 
 import android.content.Context
-import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Environment
 import android.os.SystemClock
@@ -736,10 +735,10 @@ class MPVView(
     }
 
     val mod: MutableList<String> = mutableListOf()
-    event.isShiftPressed && mod.add("shift")
-    event.isCtrlPressed && mod.add("ctrl")
-    event.isAltPressed && mod.add("alt")
-    event.isMetaPressed && mod.add("meta")
+    if (event.isShiftPressed) mod.add("shift")
+    if (event.isCtrlPressed) mod.add("ctrl")
+    if (event.isAltPressed) mod.add("alt")
+    if (event.isMetaPressed) mod.add("meta")
 
     val action = if (event.action == KeyEvent.ACTION_DOWN) "keydown" else "keyup"
     mod.add(mapped)

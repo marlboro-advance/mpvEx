@@ -94,7 +94,11 @@ private fun AudioArtworkVideoBackground(
       ?: path?.takeIf { it.isNotBlank() }
       ?: streamPath
   val artworkUri =
-    book?.takeIf { it.book.id == item?.audiobook?.bookId }?.book?.coverUri?.takeIf { it.isNotBlank() }
+    book
+      ?.takeIf { it.book.id == item?.audiobook?.bookId }
+      ?.book
+      ?.coverUri
+      ?.takeIf { it.isNotBlank() }
       ?: item?.artworkUri?.takeIf { it.isNotBlank() }
   val metadata = rememberAudioPresentationMetadata(source, artworkUri)
   val artwork = metadata?.artwork

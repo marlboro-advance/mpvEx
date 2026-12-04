@@ -247,8 +247,7 @@ internal class PlayerControlsMotion(
 private val RevealEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val MAX_OPENING_EFFECT_MS = 320
 
-private fun animationSpeedMultiplier(speed: Float): Float =
-  speed.takeIf { it.isFinite() }?.coerceIn(0.25f, 2.5f) ?: 1f
+private fun animationSpeedMultiplier(speed: Float): Float = speed.takeIf { it.isFinite() }?.coerceIn(0.25f, 2.5f) ?: 1f
 
 internal fun VideoOpenAnimation.revealDurationMillis(speedMultiplier: Float): Int {
   val duration =
@@ -266,8 +265,7 @@ internal fun videoOpenRevealProgress(
   playbackStartedAtMs: Long,
   nowMs: Long,
   durationMs: Int,
-): Float =
-  if (durationMs <= 0) 1f else ((nowMs - playbackStartedAtMs).toFloat() / durationMs).coerceIn(0f, 1f)
+): Float = if (durationMs <= 0) 1f else ((nowMs - playbackStartedAtMs).toFloat() / durationMs).coerceIn(0f, 1f)
 
 /**
  * Adds a short effect over a visible picture, never a cover while mpv is loading. Measuring from

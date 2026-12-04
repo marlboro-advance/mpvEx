@@ -157,10 +157,10 @@ class NetworkImageRepository(
           if (!isDecodable(fullFile)) undecodableKeys.add(key)
           // Drop the stored original so the next request re-downloads instead of failing on the same
           // bytes forever.
-          runCatching { fullFile.delete() }
+          val _ = runCatching { fullFile.delete() }
           return@withPermit null
         }
-        runCatching { thumbFile.writeBitmap(stored) }
+        val _ = runCatching { thumbFile.writeBitmap(stored) }
         undecodableKeys.remove(key)
 
         val requested = stored.scaleTo(widthPx, heightPx)
@@ -223,7 +223,7 @@ class NetworkImageRepository(
           if (!isDecodable(cached)) undecodableKeys.add(key)
           // The stored file cannot be decoded — drop it so the next request re-downloads instead of
           // serving the same broken bytes forever.
-          runCatching { cached.delete() }
+          val _ = runCatching { cached.delete() }
           return@withPermit null
         }
         viewerMemoryCache.put(memKey, decoded)

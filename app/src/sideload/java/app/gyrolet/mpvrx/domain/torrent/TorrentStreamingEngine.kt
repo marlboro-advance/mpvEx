@@ -685,17 +685,23 @@ class TorrentStreamingEngine(
       failure.get()?.let { throw it }
       if (!handle.isValid) throw streamError("Torrent session stopped before metadata was received.")
       handle.torrentFile()?.takeIf { it.isValid }?.let { return it }
-      runCatching {
-        val status = handle.status()
-        _state.value =
-          TorrentStreamingState.Connecting(
-            phase = if (status.numPeers() > 0) "Downloading torrent metadata..." else "Searching for torrent peers...",
-            downloadSpeed = status.downloadPayloadRate().toLong(),
-            uploadSpeed = status.uploadPayloadRate().toLong(),
-            peers = status.numPeers(),
-            seeds = status.numSeeds(),
-          )
-      }
+      val _ =
+        runCatching {
+          val status = handle.status()
+          _state.value =
+            TorrentStreamingState.Connecting(
+              phase =
+                if (status.numPeers() > 0) {
+                  "Downloading torrent metadata..."
+                } else {
+                  "Searching for torrent peers..."
+                },
+              downloadSpeed = status.downloadPayloadRate().toLong(),
+              uploadSpeed = status.uploadPayloadRate().toLong(),
+              peers = status.numPeers(),
+              seeds = status.numSeeds(),
+            )
+        }
       delay(250L)
     }
     throw streamError("Timed out while fetching torrent metadata. Check that the torrent has active peers.")
@@ -914,9 +920,9 @@ class TorrentStreamingEngine(
     cacheDir: File,
   ) {
     if (handle?.isValid == true) {
-      runCatching { session.remove(handle, SessionHandle.DELETE_FILES) }
+      val _ = runCatching { session.remove(handle, SessionHandle.DELETE_FILES) }
     }
-    runCatching { session.stop() }
+    val _ = runCatching { session.stop() }
     if (cacheDir.exists() && !cacheDir.deleteRecursively()) {
       Log.w(TAG, "Torrent cache cleanup did not remove every file")
     }

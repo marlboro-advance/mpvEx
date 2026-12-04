@@ -60,7 +60,7 @@ internal object TreeViewCache {
       val legacy = context.cacheDir.resolve(DIR).resolve(file.name)
       if (!legacy.isFile) return null
       legacy.readText().takeIf { it.isNotBlank() }?.also { payload ->
-        runCatching { file.writeText(payload) }
+        val _ = runCatching { file.writeText(payload) }
       }
     }.onFailure { error ->
       Log.w(TAG, "Could not read tree cache", error)

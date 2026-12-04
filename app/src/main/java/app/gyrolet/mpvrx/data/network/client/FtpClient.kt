@@ -41,7 +41,7 @@ class FtpClient(
         if (!login(candidate)) throw IOException("FTP login failed")
         if (!candidate.setFileType(FTP.BINARY_FILE_TYPE)) throw IOException("FTP binary mode was rejected")
         candidate.enterLocalPassiveMode()
-        runCatching { candidate.sendCommand("OPTS UTF8 ON") }
+        val _ = runCatching { candidate.sendCommand("OPTS UTF8 ON") }
 
         val root = remotePath(NetworkPath.ROOT)
         if (root != "/" && !candidate.changeWorkingDirectory(root)) {
@@ -139,7 +139,7 @@ class FtpClient(
         if (!login(streamClient)) throw IOException("FTP login failed")
         if (!streamClient.setFileType(FTP.BINARY_FILE_TYPE)) throw IOException("FTP binary mode was rejected")
         streamClient.enterLocalPassiveMode()
-        runCatching { streamClient.sendCommand("OPTS UTF8 ON") }
+        val _ = runCatching { streamClient.sendCommand("OPTS UTF8 ON") }
         if (offset > 0L) streamClient.setRestartOffset(offset)
 
         val rawStream =
@@ -167,8 +167,8 @@ class FtpClient(
             override fun close() {
               if (closed) return
               closed = true
-              runCatching { rawStream.close() }
-              runCatching { ownedClient.completePendingCommand() }
+              val _ = runCatching { rawStream.close() }
+              val _ = runCatching { ownedClient.completePendingCommand() }
               closeClient(ownedClient)
             }
           },
@@ -234,7 +234,7 @@ class FtpClient(
 
   private fun closeClient(client: FTPClient?) {
     if (client == null) return
-    runCatching { if (client.isConnected) client.logout() }
-    runCatching { if (client.isConnected) client.disconnect() }
+    val _ = runCatching { if (client.isConnected) client.logout() }
+    val _ = runCatching { if (client.isConnected) client.disconnect() }
   }
 }

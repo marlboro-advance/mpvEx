@@ -352,8 +352,8 @@ class UpdateManager(
           }
           emit(100f)
         } finally {
-          runCatching { inputStream.close() }
-          runCatching { outputStream.close() }
+          val _ = runCatching { inputStream.close() }
+          val _ = runCatching { outputStream.close() }
         }
       }
     }

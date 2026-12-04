@@ -581,36 +581,37 @@ internal object LauncherIconManager {
     icon: LauncherIcon,
   ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    runCatching { activity.splashScreen.setSplashScreenTheme(icon.splashTheme) }
+    val _ = runCatching { activity.splashScreen.setSplashScreenTheme(icon.splashTheme) }
   }
 
   /** Recents artwork failures must not turn a successful launcher change into an error. */
   @Suppress("DEPRECATION")
   fun refreshTaskIcon(activity: Activity) {
-    runCatching { applySplashTheme(activity, current(activity)) }
-    runCatching {
-      val icon = current(activity)
-      val customMode = CustomIconShortcut.appliedMode(activity)
-      val bitmap =
-        if (customMode == "color") {
-          CustomIconShortcut.renderMasked(
-            activity,
-            CustomIconShortcut.savedColor(activity),
-            CustomIconShortcut.savedMark(activity, icon.mark),
-            size = 128,
-          ) ?: return@runCatching
-        } else {
-          cachedArtwork?.takeIf { it.first == icon && icon.background != IconBackground.Wallpaper }?.second ?: run {
-            val drawable: Drawable = ContextCompat.getDrawable(activity, icon.preview) ?: return@runCatching
-            Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).also {
-              drawable.setBounds(0, 0, it.width, it.height)
-              drawable.draw(Canvas(it))
-              cachedArtwork = icon to it
+    val _ = runCatching { applySplashTheme(activity, current(activity)) }
+    val _ =
+      runCatching {
+        val icon = current(activity)
+        val customMode = CustomIconShortcut.appliedMode(activity)
+        val bitmap =
+          if (customMode == "color") {
+            CustomIconShortcut.renderMasked(
+              activity,
+              CustomIconShortcut.savedColor(activity),
+              CustomIconShortcut.savedMark(activity, icon.mark),
+              size = 128,
+            ) ?: return@runCatching
+          } else {
+            cachedArtwork?.takeIf { it.first == icon && icon.background != IconBackground.Wallpaper }?.second ?: run {
+              val drawable: Drawable = ContextCompat.getDrawable(activity, icon.preview) ?: return@runCatching
+              Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).also {
+                drawable.setBounds(0, 0, it.width, it.height)
+                drawable.draw(Canvas(it))
+                cachedArtwork = icon to it
+              }
             }
           }
-        }
-      activity.setTaskDescription(ActivityManager.TaskDescription(activity.getString(R.string.app_name), bitmap))
-    }
+        activity.setTaskDescription(ActivityManager.TaskDescription(activity.getString(R.string.app_name), bitmap))
+      }
   }
 
   private fun findActivity(context: Context): Activity? {

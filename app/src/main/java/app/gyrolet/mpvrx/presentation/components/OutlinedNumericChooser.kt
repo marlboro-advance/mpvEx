@@ -86,11 +86,12 @@ fun OutlinedNumericChooser(
           valueString = newValue
           onChange(0)
         }
-        runCatching {
-          val intValue = if (newValue.trimStart() == "-") -0 else newValue.toInt()
-          onChange(intValue)
-          valueString = newValue
-        }
+        val _ =
+          runCatching {
+            val intValue = if (newValue.trimStart() == "-") -0 else newValue.toInt()
+            onChange(intValue)
+            valueString = newValue
+          }
       },
       isError = value > max || value < min,
       supportingText = {

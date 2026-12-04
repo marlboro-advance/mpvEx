@@ -479,7 +479,7 @@ class NetworkStreamingProxy private constructor() :
       }
 
       private fun closeUpstream() {
-        upstream?.let { stream -> runCatching { stream.close() } }
+        upstream?.let { stream -> val _ = runCatching { stream.close() } }
         upstream = null
         upstreamPosition = -1L
       }
@@ -553,7 +553,7 @@ class NetworkStreamingProxy private constructor() :
       // slow server can't permanently eat one of its own connection slots per timed-out request.
       fun discardLateResult() {
         job.invokeOnCompletion {
-          (result.get()?.getOrNull() as? InputStream)?.let { stream -> runCatching(stream::close) }
+          (result.get()?.getOrNull() as? InputStream)?.let { stream -> val _ = runCatching(stream::close) }
         }
         job.cancel()
       }
@@ -606,7 +606,7 @@ class NetworkStreamingProxy private constructor() :
           streamInfo.clientMutex.withLock {
             if (streamInfo.client === client) {
               streamInfo.client = null
-              runCatching { client.disconnect() }
+              val _ = runCatching { client.disconnect() }
             }
           }
         }
@@ -630,11 +630,11 @@ class NetworkStreamingProxy private constructor() :
             streamInfo.client = candidate
             client = candidate
           } catch (cancellation: CancellationException) {
-            runCatching { candidate.disconnect() }
+            val _ = runCatching { candidate.disconnect() }
             throw cancellation
           } catch (error: Exception) {
             Log.w(TAG, "Upstream connect failed (${error::class.java.simpleName})")
-            runCatching { candidate.disconnect() }
+            val _ = runCatching { candidate.disconnect() }
             return@withLock Result.failure(error)
           }
         } else {
@@ -648,7 +648,7 @@ class NetworkStreamingProxy private constructor() :
             } catch (error: Exception) {
               Log.w(TAG, "Upstream reconnect failed (${error::class.java.simpleName})")
               streamInfo.client = null
-              runCatching { existingClient.disconnect() }
+              val _ = runCatching { existingClient.disconnect() }
               return@withLock Result.failure(error)
             }
           }

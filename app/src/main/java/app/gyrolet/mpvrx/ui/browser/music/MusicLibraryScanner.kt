@@ -413,6 +413,7 @@ object MusicLibraryScanner {
     val retriever = MediaMetadataRetriever()
     return try {
       retriever.setDataSource(context, song.uri)
+
       fun clean(key: Int): String? =
         retriever
           .extractMetadata(key)

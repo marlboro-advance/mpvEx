@@ -39,7 +39,9 @@ internal object CustomIconShortcut {
     val preferences = prefs(context)
     val mode = preferences.getString("active_mode", "preset")
     val legacyImage = File(context.filesDir, LEGACY_IMAGE_FILE)
-    if (legacyImage.exists()) runCatching { legacyImage.delete() }
+    if (legacyImage.exists()) {
+      val _ = runCatching { legacyImage.delete() }
+    }
     if (mode == "image") {
       preferences.edit().putString("active_mode", "color").apply()
       return "color"

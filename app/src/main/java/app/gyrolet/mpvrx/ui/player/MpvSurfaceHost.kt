@@ -228,7 +228,7 @@ abstract class MpvSurfaceHost(
             bitmap,
             { result ->
               if (result == PixelCopy.SUCCESS) {
-                continuation.resume(bitmap) { _, undelivered, _ -> undelivered?.recycle() }
+                continuation.resume(bitmap) { _, undelivered, _ -> undelivered.recycle() }
               } else {
                 bitmap.recycle()
                 continuation.resume(null)

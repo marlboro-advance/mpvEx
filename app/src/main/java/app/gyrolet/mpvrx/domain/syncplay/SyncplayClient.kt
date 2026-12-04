@@ -122,7 +122,7 @@ class SyncplayClient(
             failure = error
           } finally {
             if (!accepted) {
-              runCatching { candidate.close() }
+              val _ = runCatching { candidate.close() }
               synchronized(connectionLock) { if (pendingSocket === candidate) pendingSocket = null }
             }
           }
@@ -191,8 +191,8 @@ class SyncplayClient(
   fun disconnect() {
     synchronized(connectionLock) {
       generation++
-      runCatching { pendingSocket?.close() }
-      runCatching { connection?.socket?.close() }
+      val _ = runCatching { pendingSocket?.close() }
+      val _ = runCatching { connection?.socket?.close() }
       pendingSocket = null
       connection = null
     }
@@ -206,7 +206,7 @@ class SyncplayClient(
 
   private fun closeConnection(closing: Connection) {
     synchronized(connectionLock) {
-      runCatching { closing.socket.close() }
+      val _ = runCatching { closing.socket.close() }
       if (connection === closing) connection = null
     }
   }

@@ -1705,7 +1705,8 @@ class MediaPlaybackService :
   private fun sanitizedPositionMs(): Long {
     // Queue selection publishes the incoming title before native loadfile replaces the old file.
     // Never put the outgoing position (or a cached position) under the incoming notification.
-    currentPositionSeconds = PlaybackSession.readLoadedPlaybackState(mediaIdentifier) { position, _, _ -> position } ?: 0.0
+    currentPositionSeconds =
+      PlaybackSession.readLoadedPlaybackState(mediaIdentifier) { position, _, _ -> position } ?: 0.0
     val seconds = currentPositionSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0L
     return (seconds * 1000.0)
       .coerceAtMost(Long.MAX_VALUE.toDouble())
@@ -2332,7 +2333,7 @@ class MediaPlaybackService :
     // startPlaybackObservers() adds the mpv observer, receivers and collectors again.
     playbackObserversStarted = false
     if (noisyReceiverRegistered) {
-      runCatching { unregisterReceiver(noisyReceiver) }
+      val _ = runCatching { unregisterReceiver(noisyReceiver) }
       noisyReceiverRegistered = false
     }
     detachedRestoreGeneration = 0L
@@ -2358,7 +2359,7 @@ class MediaPlaybackService :
       playerActivity = null
       abandonAudioOwnership()
       if (noisyReceiverRegistered) {
-        runCatching { unregisterReceiver(noisyReceiver) }
+        val _ = runCatching { unregisterReceiver(noisyReceiver) }
         noisyReceiverRegistered = false
       }
 

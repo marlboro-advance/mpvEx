@@ -64,7 +64,7 @@ internal fun TorrentDownloadButton(
     }
   val enabled = !active && !completed
   val onClick = {
-    if (retry && download != null) {
+    if (retry) {
       manager.retry(download.id)
     } else {
       manager.enqueueTorrent(source, fileIndex, fileName, fileSize, title, posterUrl)
@@ -73,7 +73,7 @@ internal fun TorrentDownloadButton(
   val indicator: @Composable () -> Unit = {
     when {
       active -> {
-        if (download?.status == AppDownloadStatus.RUNNING && download.entity.progress > 0) {
+        if (download.status == AppDownloadStatus.RUNNING && download.entity.progress > 0) {
           CircularProgressIndicator(
             progress = { download.entity.progress / 100f },
             modifier = Modifier.size(20.dp),

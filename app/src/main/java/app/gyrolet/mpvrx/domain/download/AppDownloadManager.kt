@@ -390,7 +390,7 @@ class AppDownloadManager(
         if (error is CancellationException) throw error
         when {
           error is CancelledDownloadException || id in cancelledIds -> {
-            runCatching { partFile.delete() }
+            val _ = runCatching { partFile.delete() }
             dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
           }
           else -> {
@@ -593,14 +593,14 @@ class AppDownloadManager(
       val entity = download.entity
       if (download.isActive) cancelledIds.add(entity.id)
       dao.delete(entity.id)
-      runCatching { partialFile(entity).delete() }
+      val _ = runCatching { partialFile(entity).delete() }
       if (deleteFile) {
         ownedSidecars(download).forEach {
           runCatching {
             if (it.exists() && !it.delete()) Log.w(TAG, "Could not delete owned subtitle ${it.name}")
           }.onFailure { error -> Log.w(TAG, "Could not delete owned subtitle ${it.name}", error) }
         }
-        runCatching { download.file.delete() }
+        val _ = runCatching { download.file.delete() }
       }
       sidecarOwnership.edit().remove("${download.id}:${entity.timeQueued}").apply()
     }

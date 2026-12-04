@@ -897,9 +897,10 @@ class SecureFolderRepository(
     context: Context,
     path: String,
   ) {
-    runCatching {
-      android.media.MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
-    }
+    val _ =
+      runCatching {
+        android.media.MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+      }
   }
 
   private fun updateProgress(

@@ -32,7 +32,7 @@ class GlobalExceptionHandler(
     try {
       // Frees headroom so an OutOfMemoryError can still be written out.
       CrashMonitor.releaseMemoryReserve()
-      runCatching { Log.e(TAG, "FATAL EXCEPTION: ${t.name}", e) }
+      val _ = runCatching { Log.e(TAG, "FATAL EXCEPTION: ${t.name}", e) }
       // In the background Android blocks opening the recovery screen; it is shown on next launch.
       val canPresent = CrashMonitor.isAppVisible
       val reportId =
@@ -54,9 +54,9 @@ class GlobalExceptionHandler(
         context.startActivity(intent)
       }
     } catch (error: Throwable) {
-      runCatching { Log.e(TAG, "Unable to open crash recovery", error) }
+      val _ = runCatching { Log.e(TAG, "Unable to open crash recovery", error) }
       // The platform handler records the crash and normally ends the process itself.
-      fallback?.let { runCatching { it.uncaughtException(t, e) } }
+      fallback?.let { val _ = runCatching { it.uncaughtException(t, e) } }
     } finally {
       exitProcess(10)
     }

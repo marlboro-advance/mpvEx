@@ -144,7 +144,7 @@ class TorrentProxyServer(
 
   override fun close() {
     super.stop()
-    openStreams.toList().forEach { runCatching { it.close() } }
+    openStreams.toList().forEach { val _ = runCatching { it.close() } }
     openStreams.clear()
   }
 
@@ -259,7 +259,7 @@ class TorrentProxyServer(
     override fun close() {
       if (closed) return
       closed = true
-      runCatching { input?.close() }
+      val _ = runCatching { input?.close() }
       input = null
       onClosed(this)
     }

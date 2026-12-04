@@ -127,6 +127,7 @@ internal fun rememberSwipeActions(
   val separateAudio by preferences.separateAudioSwipeActions.collectAsState()
   val audioLeft by preferences.audioSwipeLeft.collectAsState()
   val audioRight by preferences.audioSwipeRight.collectAsState()
+
   fun audioAction(action: VideoSwipeAction) = if (action.isAudioCompatible) action else VideoSwipeAction.None
   return if (separateAudio) {
     audioAction(audioLeft) to audioAction(audioRight)

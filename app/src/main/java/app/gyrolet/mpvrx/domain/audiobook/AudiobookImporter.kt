@@ -127,7 +127,7 @@ internal class AudiobookImporter(
           } catch (failure: Exception) {
             throw IOException(context.getString(R.string.audiobook_unreadable, source.path), failure)
           } finally {
-            runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
           }
         }
       val numbered = scanned.all { it.number > 0 }
@@ -152,12 +152,13 @@ internal class AudiobookImporter(
       val parsedAuthor = metadata.names("authors").ifBlank { field("author") }
 
       if (coverUri == null && parsedTitle.isNotBlank()) {
-        runCatching {
-          val onlineMatch = AudiobookCoverFetcher.search(parsedTitle, parsedAuthor).firstOrNull()
-          if (onlineMatch != null) {
-            coverUri = AudiobookCoverFetcher.downloadAndSaveCover(context, onlineMatch.coverUrl, sourceKey)
+        val _ =
+          runCatching {
+            val onlineMatch = AudiobookCoverFetcher.search(parsedTitle, parsedAuthor).firstOrNull()
+            if (onlineMatch != null) {
+              coverUri = AudiobookCoverFetcher.downloadAndSaveCover(context, onlineMatch.coverUrl, sourceKey)
+            }
           }
-        }
       }
 
       val book =

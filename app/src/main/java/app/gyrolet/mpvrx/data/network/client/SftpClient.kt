@@ -58,11 +58,11 @@ class SftpClient(
             if (!attrs.isDir) throw IOException("SFTP base path is not a directory")
           }
         } catch (error: Exception) {
-          runCatching { candidate.disconnect() }
+          val _ = runCatching { candidate.disconnect() }
           throw error
         }
 
-        session?.let { previous -> runCatching { previous.disconnect() } }
+        session?.let { previous -> val _ = runCatching { previous.disconnect() } }
         session = candidate
         Result.success(Unit)
       } catch (cancellation: CancellationException) {
@@ -157,16 +157,16 @@ class SftpClient(
             override fun close() {
               if (closed) return
               closed = true
-              runCatching { rawStream.close() }
-              runCatching { channel.disconnect() }
+              val _ = runCatching { rawStream.close() }
+              val _ = runCatching { channel.disconnect() }
             }
           },
         )
       } catch (cancellation: CancellationException) {
-        runCatching { channelToClose?.disconnect() }
+        val _ = runCatching { channelToClose?.disconnect() }
         throw cancellation
       } catch (error: Exception) {
-        runCatching { channelToClose?.disconnect() }
+        val _ = runCatching { channelToClose?.disconnect() }
         Result.failure(error)
       }
     }
@@ -200,7 +200,7 @@ class SftpClient(
     try {
       return block(channel)
     } finally {
-      runCatching { channel.disconnect() }
+      val _ = runCatching { channel.disconnect() }
     }
   }
 

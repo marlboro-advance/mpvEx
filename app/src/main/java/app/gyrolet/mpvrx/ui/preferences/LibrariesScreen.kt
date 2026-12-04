@@ -173,7 +173,7 @@ object LibrariesScreen : ScrollableSettingsScreen {
           itemsIndexed(group, key = { _, library -> library.artifact }) { index, library ->
             Surface(
               onClick = {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, library.url.toUri())) }
+                val _ = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, library.url.toUri())) }
               },
               modifier = Modifier.fillMaxWidth(),
               shape = rememberConnectedShape(index, group.size, ConnectedLayout.Vertical),

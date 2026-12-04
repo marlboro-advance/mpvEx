@@ -350,7 +350,12 @@ object MediaFileRepository : KoinComponent {
         val names = indexedNames[key].orEmpty()
         // The same directory can be reached through a parent grant and its own.
         val seen = hashSetOf<String>()
-        val extra = media.filter { it.displayName.lowercase(Locale.ROOT).let { name -> name !in names && seen.add(name) } }
+        val extra =
+          media.filter {
+            it.displayName.lowercase(Locale.ROOT).let { name ->
+              name !in names && seen.add(name)
+            }
+          }
         if (extra.isNotEmpty()) put(key, GrantOnlyMedia(localPaths.getValue(key), extra))
       }
     }
@@ -400,7 +405,14 @@ object MediaFileRepository : KoinComponent {
     if (grantOnly.isEmpty()) return folders
     return folders.map { folder ->
       val extra =
-        if (ScopedHiddenFolderScanner.isScopedFolder(folder.path)) null else storagePathKey(folder.path)?.let(grantOnly::get)
+        if (ScopedHiddenFolderScanner.isScopedFolder(
+            folder.path,
+          )
+        ) {
+          null
+        } else {
+          storagePathKey(folder.path)?.let(grantOnly::get)
+        }
       if (extra == null) {
         folder
       } else {

@@ -141,9 +141,9 @@ internal object AudioWaveformDecoder {
         channels = waveform,
       )
     } finally {
-      runCatching { codec?.stop() }
-      runCatching { codec?.release() }
-      runCatching { extractor.release() }
+      val _ = runCatching { codec?.stop() }
+      val _ = runCatching { codec?.release() }
+      val _ = runCatching { extractor.release() }
     }
   }
 
