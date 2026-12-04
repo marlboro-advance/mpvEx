@@ -65,6 +65,7 @@ import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.controls.components.tvContextMenu
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
+import app.gyrolet.mpvrx.ui.utils.LocalNavigationPageActive
 import app.gyrolet.mpvrx.utils.media.MediaInfoParser
 import app.gyrolet.mpvrx.utils.media.MediaUtils
 import kotlinx.coroutines.delay
@@ -84,10 +85,11 @@ fun TorrentHeroBanner(
   if (groups.isEmpty()) return
 
   val pagerState = rememberPagerState(pageCount = { groups.size })
+  val isPageActive = LocalNavigationPageActive.current
 
-  // Auto-advance every 6 seconds
-  LaunchedEffect(pagerState.pageCount) {
-    if (groups.size <= 1) return@LaunchedEffect
+  // Auto-advance every 6 seconds while the Network tab is the one being shown.
+  LaunchedEffect(pagerState.pageCount, isPageActive) {
+    if (groups.size <= 1 || !isPageActive) return@LaunchedEffect
     while (true) {
       delay(6000)
       val nextPage = (pagerState.currentPage + 1) % groups.size

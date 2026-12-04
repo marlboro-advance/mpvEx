@@ -17,10 +17,13 @@ import androidx.compose.foundation.pager.PagerScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -33,6 +36,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import app.gyrolet.mpvrx.preferences.GesturePreferences
@@ -106,12 +110,35 @@ internal fun NavigationPredictiveBackHandler(
 }
 
 /**
+ * Keeps the pages of a main-navigation pager composed once they have been composed, so returning
+ * to a tab reuses it instead of rebuilding its library screen. Pages are identified by the pager's
+ * page key, or by their index when it has none.
+ */
+@Stable
+internal class NavigationPageRetention {
+  private val retainedPages = mutableStateSetOf<Any>()
+
+  /** Whether the page is composed and kept composed. Snapshot-observable. */
+  fun isRetained(pageKey: Any): Boolean = pageKey in retainedPages
+
+  fun retain(pageKey: Any) {
+    retainedPages += pageKey
+  }
+
+  fun release(pageKey: Any) {
+    retainedPages -= pageKey
+  }
+}
+
+/**
  * Native finger-following page scrolling. Visual treatment is applied in a graphics layer so
  * swipes do not trigger relayout/recomposition of expensive media-library screens.
  *
  * On TV pages change only through tabs or the side rail: there is nothing to swipe with, and
  * pages composed beside the visible one would only be offscreen focus targets.
  * [activePageFocusRequester] follows the settled page so a host can send D-pad focus into it.
+ * [retention] keeps every composed page alive outside the viewport window; it is ignored for
+ * nested pagers and on TV.
  */
 @Composable
 internal fun NavigationPager(
@@ -123,6 +150,7 @@ internal fun NavigationPager(
   allowNestedSwipes: Boolean = false,
   isMainNavigation: Boolean = false,
   activePageFocusRequester: FocusRequester? = null,
+  retention: NavigationPageRetention? = null,
   content: @Composable PagerScope.(Int) -> Unit,
 ) {
   val gesturePreferences = koinInject<GesturePreferences>()
@@ -145,6 +173,7 @@ internal fun NavigationPager(
       // Disabling drag alone does not disable a pager's nested-scroll/fling consumption.
       PassThroughPageScrollConnection
     }
+  val pageRetention = retention.takeUnless { isNestedPager || isTelevision }
 
   CompositionLocalProvider(LocalNavigationPagerPresent provides true) {
     HorizontalPager(
@@ -164,6 +193,8 @@ internal fun NavigationPager(
         style = style,
         reduceMotion = reduceMotion,
         activePageFocusRequester = activePageFocusRequester,
+        retention = pageRetention,
+        pageKey = key?.invoke(page) ?: page,
       ) {
         content(page)
       }
@@ -212,11 +243,29 @@ private fun BrowserTabPage(
   style: BackAnimationStyle,
   reduceMotion: Boolean,
   activePageFocusRequester: FocusRequester?,
+  retention: NavigationPageRetention?,
+  pageKey: Any,
   content: @Composable () -> Unit,
 ) {
   val parentActive = LocalNavigationPageActive.current
   val isActive by remember(pagerState, page, parentActive) {
     derivedStateOf { parentActive && pagerState.settledPage == page }
+  }
+
+  if (retention != null) {
+    val pinnableContainer = LocalPinnableContainer.current
+    DisposableEffect(retention, pinnableContainer, pageKey) {
+      // A pinned page stays composed, measured and placed offscreen while outside the viewport
+      // window, until it leaves the pager.
+      val handle = pinnableContainer?.pin()
+      if (handle != null) retention.retain(pageKey)
+      onDispose {
+        if (handle != null) {
+          retention.release(pageKey)
+          handle.release()
+        }
+      }
+    }
   }
 
   // State is read from the layer block so a drag invalidates only the render layer, not the

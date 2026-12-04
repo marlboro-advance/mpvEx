@@ -155,6 +155,7 @@ import app.gyrolet.mpvrx.ui.tv.TvFocusMemory
 import app.gyrolet.mpvrx.ui.tv.TvSafeArea
 import app.gyrolet.mpvrx.ui.tv.tryRequestFocus
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
+import app.gyrolet.mpvrx.ui.utils.NavigationPageRetention
 import app.gyrolet.mpvrx.ui.utils.NavigationPager
 import app.gyrolet.mpvrx.ui.utils.NavigationPredictiveBackHandler
 import app.gyrolet.mpvrx.ui.utils.WindowBounds
@@ -182,7 +183,10 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
@@ -367,20 +371,44 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     var tabJumpDirection by remember { mutableIntStateOf(1) }
     val readingDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     var isDirectTabJumpInProgress by remember { mutableStateOf(false) }
+    // The tab a navigation-bar tap is heading to, shown as selected before the pager gets there.
+    var pendingTab by remember { mutableStateOf<MainTab?>(null) }
 
-    // Adjacent tabs are pre-composed for instant swipes, but not during startup: composing Music
-    // beside Home doubled first-frame work and started its library scan and cover decoding while
-    // Home was being scrolled. Pre-compose once the lists have been idle for a moment.
-    var adjacentTabsWarm by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-      if (adjacentTabsWarm) return@LaunchedEffect
-      delay(ADJACENT_TAB_WARMUP_DELAY_MS)
-      while (true) {
-        val idleFor = android.os.SystemClock.uptimeMillis() - NavigationBarState.lastContentScrollUptimeMs
-        if (idleFor >= ADJACENT_TAB_IDLE_MS) break
-        delay(ADJACENT_TAB_IDLE_MS - idleFor)
+    // Tabs stay composed once they have been shown, so returning to one never rebuilds it.
+    val pageRetention = remember(visibleTabs) { NavigationPageRetention() }
+    // Neighbouring tabs are composed ahead of a swipe, but only while the user is idle: composing
+    // them in the same frame as a swipe or tab change stalled it on slower devices. Startup waits
+    // longer, because composing Music beside Home doubled first-frame work and started its library
+    // scan and cover decoding while Home was being scrolled.
+    var startupTabWarmupDone by rememberSaveable { mutableStateOf(false) }
+    var composeNeighbourTabs by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState, pageRetention, isTelevision) {
+      if (isTelevision) return@LaunchedEffect
+      if (!startupTabWarmupDone) {
+        delay(ADJACENT_TAB_WARMUP_DELAY_MS)
+        startupTabWarmupDone = true
       }
-      adjacentTabsWarm = true
+      snapshotFlow { pagerState.settledPage }.collectLatest { page ->
+        val neighbours = listOf(page - 1, page + 1).mapNotNull { visibleTabs.getOrNull(it)?.name }
+        delay(ADJACENT_TAB_IDLE_MS)
+        while (!neighbours.all(pageRetention::isRetained)) {
+          while (true) {
+            tabNavigationJob?.join()
+            snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+            val idleFor = android.os.SystemClock.uptimeMillis() - NavigationBarState.lastContentScrollUptimeMs
+            if (idleFor >= ADJACENT_TAB_IDLE_MS && tabNavigationJob?.isActive != true) break
+            delay((ADJACENT_TAB_IDLE_MS - idleFor).coerceAtLeast(1L))
+          }
+          composeNeighbourTabs = true
+          try {
+            // Composed tabs pin themselves; after that the pager window can shrink back. A tab
+            // change clears the flag first, and the neighbours are then retried once idle again.
+            snapshotFlow { !composeNeighbourTabs || neighbours.all(pageRetention::isRetained) }.first { it }
+          } finally {
+            composeNeighbourTabs = false
+          }
+        }
+      }
     }
 
     LaunchedEffect(pagerState, visibleTabs) {
@@ -419,6 +447,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
 
     val targetPage = pagerState.targetPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
     val selectedTab = visibleTabs.getOrNull(targetPage) ?: visibleTabs.firstOrNull() ?: MainTab.HOME
+    // Navigation bars highlight a tapped tab at once; layout still follows the pager.
+    val navigationSelectedTab = pendingTab?.takeIf { it in visibleTabs } ?: selectedTab
 
     val onTabSelected: (MainScreen.MainTab) -> Unit = { tab ->
       val targetIndex = visibleTabs.indexOf(tab)
@@ -427,7 +457,13 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
           pagerState.settledPage == targetIndex &&
           !pagerState.isScrollInProgress &&
           pagerState.currentPageOffsetFraction == 0f
-      if (targetIndex >= 0 && !isAlreadySettled) {
+      if (isAlreadySettled) {
+        // Tapping the shown tab again abandons a tab change that has not moved the pager yet.
+        tabNavigationJob?.cancel()
+      } else if (targetIndex >= 0) {
+        pendingTab = tab
+        // Only the destination is composed during the change; its neighbours wait until idle.
+        composeNeighbourTabs = false
         // Bottom-nav taps are destination changes, not a request to visibly traverse every
         // intermediate tab. Keep the native pager animation for adjacent destinations, but
         // fade through long jumps so heavyweight Music/Network pages are never animated across.
@@ -435,61 +471,73 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         previousJob?.cancel()
         tabNavigationJob =
           coroutineScope.launch {
-            previousJob?.join()
+            try {
+              previousJob?.join()
 
-            val currentIndex = pagerState.currentPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
-            val isLongJump = abs(targetIndex - currentIndex) > 1
+              val currentIndex = pagerState.currentPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
+              val isLongJump = abs(targetIndex - currentIndex) > 1
 
-            tabContentAlpha.stop()
-            tabContentAlpha.snapTo(1f)
+              tabContentAlpha.stop()
+              tabContentAlpha.snapTo(1f)
 
-            if (reduceMotion) {
-              isDirectTabJumpInProgress = true
-              try {
-                pagerState.scrollToPage(targetIndex)
-              } finally {
-                tabContentAlpha.snapTo(1f)
-                isDirectTabJumpInProgress = false
-              }
-            } else if (!isLongJump) {
-              pagerState.animateScrollToPage(
-                page = targetIndex,
-                animationSpec = navigationTabAnimationSpec(navStyle, animSpeed),
-              )
-            } else {
-              isDirectTabJumpInProgress = true
-              tabJumpDirection =
-                when {
-                  tab == MainTab.HOME && tabBackPreview.value > 0f -> tabBackDirection
-                  targetIndex > currentIndex -> -readingDirection
-                  else -> readingDirection
+              if (reduceMotion) {
+                isDirectTabJumpInProgress = true
+                try {
+                  pagerState.scrollToPage(targetIndex)
+                } finally {
+                  tabContentAlpha.snapTo(1f)
+                  isDirectTabJumpInProgress = false
                 }
-              try {
-                // Fade the current destination out first. The actual pager jump happens while
-                // content is hidden, then the destination fades in after it has been composed.
-                tabContentAlpha.animateTo(
-                  targetValue = 0f,
-                  animationSpec =
-                    tween(
-                      durationMillis = navigationDurationMillis(animSpeed, 85),
-                      easing = FastOutSlowInEasing,
-                    ),
+              } else if (!isLongJump) {
+                pagerState.animateScrollToPage(
+                  page = targetIndex,
+                  animationSpec = navigationTabAnimationSpec(navStyle, animSpeed),
                 )
-                pagerState.scrollToPage(targetIndex)
-                tabJumpDirection = -tabJumpDirection
-                withFrameNanos { }
-                tabContentAlpha.animateTo(
-                  targetValue = 1f,
-                  animationSpec =
-                    tween(
-                      durationMillis = navigationDurationMillis(animSpeed, 145),
-                      easing = FastOutSlowInEasing,
-                    ),
-                )
-              } finally {
-                tabContentAlpha.snapTo(1f)
-                isDirectTabJumpInProgress = false
+              } else {
+                isDirectTabJumpInProgress = true
+                tabJumpDirection =
+                  when {
+                    tab == MainTab.HOME && tabBackPreview.value > 0f -> tabBackDirection
+                    targetIndex > currentIndex -> -readingDirection
+                    else -> readingDirection
+                  }
+                try {
+                  if (pageRetention.isRetained(tab.name)) {
+                    // Fade the current destination out first. The pager jump happens while
+                    // content is hidden, then the already composed destination fades in.
+                    tabContentAlpha.animateTo(
+                      targetValue = 0f,
+                      animationSpec =
+                        tween(
+                          durationMillis = navigationDurationMillis(animSpeed, 85),
+                          easing = FastOutSlowInEasing,
+                        ),
+                    )
+                  } else {
+                    // A tab that was never composed is built during the jump. Fading out first
+                    // only delayed that and then left a blank screen while it was built, so jump
+                    // right after the frame that shows the new selection.
+                    withFrameNanos { }
+                    tabContentAlpha.snapTo(0f)
+                  }
+                  pagerState.scrollToPage(targetIndex)
+                  tabJumpDirection = -tabJumpDirection
+                  withFrameNanos { }
+                  tabContentAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec =
+                      tween(
+                        durationMillis = navigationDurationMillis(animSpeed, 145),
+                        easing = FastOutSlowInEasing,
+                      ),
+                  )
+                } finally {
+                  tabContentAlpha.snapTo(1f)
+                  isDirectTabJumpInProgress = false
+                }
               }
+            } finally {
+              if (tabNavigationJob === coroutineContext.job) pendingTab = null
             }
           }
       }
@@ -561,14 +609,14 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       if (legacyNavigationBar) {
         LegacyMaterialNavigationBar(
           visibleTabs = navigationTabs,
-          selectedTab = selectedTab,
+          selectedTab = navigationSelectedTab,
           onTabSelected = onTabSelected,
           modifier = modifier,
         )
       } else {
         ExpressivePillNavigationBar(
           visibleTabs = navigationTabs,
-          selectedTab = selectedTab,
+          selectedTab = navigationSelectedTab,
           onTabSelected = onTabSelected,
           pagerState = pagerState,
           hazeBackdrop = navigationBackdrop,
@@ -704,10 +752,11 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     },
                   ),
               key = { page -> visibleTabs.getOrNull(page)?.name ?: "removed-tab-$page" },
-              beyondViewportPageCount = if (adjacentTabsWarm) 1 else 0,
+              beyondViewportPageCount = if (composeNeighbourTabs) 1 else 0,
               userScrollEnabled = !isTelevision && !isPermissionDenied && !isDirectTabJumpInProgress,
               isMainNavigation = true,
               activePageFocusRequester = tvContentFocusRequester.takeIf { isTelevision },
+              retention = pageRetention,
             ) { page ->
               val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager
               when (tab) {
@@ -915,7 +964,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         if (showTvRail) {
           TvSideNavigation(
             tabs = visibleTabs,
-            selectedTab = selectedTab,
+            selectedTab = navigationSelectedTab,
             onTabSelected = onTvTabSelected,
             onOpenSettings = { backStack.navigateTo(app.gyrolet.mpvrx.ui.preferences.PreferencesScreen) },
             selectedItemFocusRequester = tvRailFocusRequester,
@@ -979,7 +1028,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 if (legacyNavigationBar) {
                   LegacyMaterialNavigationBar(
                     visibleTabs = navigationTabs,
-                    selectedTab = selectedTab,
+                    selectedTab = navigationSelectedTab,
                     onTabSelected = onTabSelected,
                     modifier = Modifier.fillMaxWidth(),
                   )
@@ -1035,7 +1084,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
 
                   ExpressivePillNavigationBar(
                     visibleTabs = navigationTabs,
-                    selectedTab = selectedTab,
+                    selectedTab = navigationSelectedTab,
                     onTabSelected = onTabSelected,
                     pagerState = pagerState,
                     hazeBackdrop = navigationBackdrop,

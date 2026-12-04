@@ -23,11 +23,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.gyrolet.mpvrx.ui.utils.LocalNavigationPageActive
 import kotlinx.coroutines.flow.collectLatest
 
 /**
  * A sleek mini audio visualizer bar indicator that animates when playing
- * and pauses smoothly at resting height when playback is paused.
+ * and pauses smoothly at resting height when playback is paused. Bars on a navigation page that
+ * is not being shown rest as well.
  */
 @Composable
 fun MiniAudioVisualizer(
@@ -39,9 +41,10 @@ fun MiniAudioVisualizer(
   barSpacing: Dp = 2.dp,
 ) {
   val infiniteTransition = rememberInfiniteTransition(label = "mini_visualizer_bars")
+  val isAnimating = isPlaying && LocalNavigationPageActive.current
 
   val bar1Target =
-    if (isPlaying) {
+    if (isAnimating) {
       infiniteTransition.animateFloat(
         initialValue = 0.2f,
         targetValue = 0.95f,
@@ -57,7 +60,7 @@ fun MiniAudioVisualizer(
     }
 
   val bar2Target =
-    if (isPlaying) {
+    if (isAnimating) {
       infiniteTransition.animateFloat(
         initialValue = 0.4f,
         targetValue = 1.0f,
@@ -73,7 +76,7 @@ fun MiniAudioVisualizer(
     }
 
   val bar3Target =
-    if (isPlaying) {
+    if (isAnimating) {
       infiniteTransition.animateFloat(
         initialValue = 0.2f,
         targetValue = 0.85f,
@@ -89,7 +92,7 @@ fun MiniAudioVisualizer(
     }
 
   val bar4Target =
-    if (isPlaying) {
+    if (isAnimating) {
       infiniteTransition.animateFloat(
         initialValue = 0.3f,
         targetValue = 0.75f,

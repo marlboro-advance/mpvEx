@@ -21,12 +21,16 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
+import org.apache.commons.net.ftp.FTPCmd
 import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPReply
+import org.apache.commons.net.ftp.parser.MLSxEntryParser
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
+import java.nio.charset.Charset
 import java.time.Duration
+import java.util.Locale
 
 class FtpClient(
   private val connection: NetworkConnection,
@@ -34,7 +38,7 @@ class FtpClient(
   private val controlMutex = Mutex()
 
   @Volatile
-  private var ftpClient: FTPClient? = null
+  private var ftpClient: ListingFtpClient? = null
 
   override suspend fun connect(): Result<Unit> =
     withControlChannel {
@@ -84,7 +88,7 @@ class FtpClient(
       if (size != null && size >= 0L) return@withControlChannel size
 
       val file =
-        client.mlistFile(wirePath) ?: run {
+        client.describe(wirePath) ?: run {
           val parent = NetworkPath.from(filePath.value.substringBeforeLast('/'))
           val name = filePath.value.substringAfterLast('/')
           listDirectory(client, parent).firstOrNull { it.name == name }
@@ -185,7 +189,7 @@ class FtpClient(
       }
     }
 
-  private fun openControlChannel(): FTPClient {
+  private fun openControlChannel(): ListingFtpClient {
     closeControlChannel()
     val client = newClient(streaming = false)
     try {
@@ -217,7 +221,7 @@ class FtpClient(
   }
 
   private fun listDirectory(
-    client: FTPClient,
+    client: ListingFtpClient,
     directory: NetworkPath,
   ): Array<FTPFile> {
     // Some servers glob path arguments to LIST. CWD treats the path literally.
@@ -227,7 +231,7 @@ class FtpClient(
 
     // The MLST feature advertises both MLST and MLSD.
     if (client.hasFeature("MLST")) {
-      val files = client.mlistDir()
+      val files = client.listWorkingDirectory()
       when (client.replyCode) {
         FTPReply.UNRECOGNIZED_COMMAND,
         FTPReply.SYNTAX_ERROR_IN_ARGUMENTS,
@@ -251,8 +255,8 @@ class FtpClient(
     return if (segments.isEmpty()) "/" else "/${segments.joinToString("/")}"
   }
 
-  private fun newClient(streaming: Boolean): FTPClient =
-    FTPClient().apply {
+  private fun newClient(streaming: Boolean): ListingFtpClient =
+    ListingFtpClient().apply {
       controlEncoding = "UTF-8"
       setConnectTimeout(15_000)
       setDataTimeout(if (streaming) Duration.ofMinutes(2) else Duration.ofSeconds(60))
@@ -284,3 +288,88 @@ class FtpClient(
     val _ = runCatching { if (client.isConnected) client.disconnect() }
   }
 }
+
+/**
+ * Reads MLSD and MLST replies one entry at a time. Commons Net's parser throws on facts it does
+ * not expect, such as the two-digit UNIX.mode pure-ftpd sends for 0000 and 0007 permissions, and
+ * one such entry used to fail the whole folder.
+ */
+private class ListingFtpClient : FTPClient() {
+  /** MLSD for the working directory; empty when the server refuses it, as the reply code shows. */
+  fun listWorkingDirectory(): Array<FTPFile> {
+    val socket = _openDataConnection_(FTPCmd.MLSD, null) ?: return emptyArray()
+    val lines =
+      try {
+        socket.getInputStream().bufferedReader(Charset.forName(controlEncoding)).readLines()
+      } finally {
+        val _ = runCatching { socket.close() }
+        val _ = completePendingCommand()
+      }
+    return lines.mapNotNull(::parseMachineListEntry).filterNot(::isListedDirectoryItself).toTypedArray()
+  }
+
+  /** MLST for one path, or null when the server refuses it or sends no entry. */
+  fun describe(pathname: String): FTPFile? {
+    if (!FTPReply.isPositiveCompletion(sendCommand(FTPCmd.MLST, pathname))) return null
+    // The entry is the second line of the reply, indented by a space.
+    val entry = replyStrings.getOrNull(1)?.trimStart() ?: return null
+    return parseMachineListEntry(entry)
+  }
+}
+
+private fun parseMachineListEntry(line: String): FTPFile? {
+  if (line.isBlank()) return null
+  val parsed =
+    try {
+      MLSxEntryParser.parseEntry(withPaddedUnixMode(line))
+    } catch (_: RuntimeException) {
+      null
+    }
+  return parsed ?: basicMachineListEntry(line)
+}
+
+/** Commons Net reads the last three digits of UNIX.mode, but pure-ftpd sends `00` for 0000. */
+private fun withPaddedUnixMode(entry: String): String {
+  val factsEnd = entry.indexOf(' ')
+  if (factsEnd <= 0) return entry
+  val facts =
+    entry.substring(0, factsEnd).split(';').joinToString(";") { fact ->
+      val value = fact.substringAfter('=', missingDelimiterValue = "")
+      if (fact.startsWith("UNIX.mode=", ignoreCase = true) && value.isNotEmpty()) {
+        "UNIX.mode=${value.padStart(3, '0')}"
+      } else {
+        fact
+      }
+    }
+  return facts + entry.substring(factsEnd)
+}
+
+/** The name, type, size, and time of an entry Commons Net still cannot parse. */
+private fun basicMachineListEntry(entry: String): FTPFile? {
+  val factsEnd = entry.indexOf(' ')
+  if (factsEnd < 0 || factsEnd == entry.lastIndex) return null
+  val file = FTPFile()
+  file.rawListing = entry
+  file.name = entry.substring(factsEnd + 1)
+  for (fact in entry.substring(0, factsEnd).split(';')) {
+    val value = fact.substringAfter('=', missingDelimiterValue = "")
+    when (fact.substringBefore('=').lowercase(Locale.ROOT)) {
+      "type" ->
+        file.type =
+          when (value.lowercase(Locale.ROOT)) {
+            "file" -> FTPFile.FILE_TYPE
+            "dir", "cdir", "pdir" -> FTPFile.DIRECTORY_TYPE
+            else -> FTPFile.UNKNOWN_TYPE
+          }
+      "size", "sizd" -> value.toLongOrNull()?.let { file.size = it }
+      "modify" -> runCatching { MLSxEntryParser.parseGMTdateTime(value) }.getOrNull()?.let { file.timestamp = it }
+    }
+  }
+  return file
+}
+
+/** MLSD also lists the directory itself and its parent, which may arrive under their real names. */
+private fun isListedDirectoryItself(file: FTPFile): Boolean =
+  file.rawListing.orEmpty().substringBefore(' ').split(';').any { fact ->
+    fact.equals("type=cdir", ignoreCase = true) || fact.equals("type=pdir", ignoreCase = true)
+  }
