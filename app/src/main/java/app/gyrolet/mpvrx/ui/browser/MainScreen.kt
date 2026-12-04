@@ -404,6 +404,10 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       snapshotFlow { pagerState.settledPage }
         .collect { page ->
           visibleTabs.getOrNull(page)?.let { settledTab ->
+            // Returning from a child route can recompose Music without switching main tabs.
+            if (settledTab == MainTab.MUSIC && persistentSelectedTab != settledTab) {
+              musicLibraryViewModel.setTab(localMusicTabs.firstOrNull() ?: MusicTab.SONGS)
+            }
             persistentSelectedTab = settledTab
             if (settledTab != MainTab.HOME) {
               NavigationBarState.isDualPaneFolderSelected = false
@@ -414,12 +418,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
 
     val targetPage = pagerState.targetPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
     val selectedTab = visibleTabs.getOrNull(targetPage) ?: visibleTabs.firstOrNull() ?: MainTab.HOME
-
-    LaunchedEffect(persistentSelectedTab) {
-      if (persistentSelectedTab == MainTab.MUSIC) {
-        musicLibraryViewModel.setTab(localMusicTabs.firstOrNull() ?: MusicTab.SONGS)
-      }
-    }
 
     val onTabSelected: (MainScreen.MainTab) -> Unit = { tab ->
       val targetIndex = visibleTabs.indexOf(tab)
