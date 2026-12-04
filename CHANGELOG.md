@@ -4,6 +4,10 @@ These notes are written in plain English and focus on what changed for real use.
 
 ## Unreleased
 
+- **FTP browsing:** Folders with square brackets now show their contents, and files with special
+  characters in their names can be opened from those folders.
+- **Startup stability:** Fixed a crash while checking for updates that was reported with the Coral
+  theme. No theme change is needed.
 - **Predictive back everywhere:** Swiping back previews where it goes on Android 14 and newer: the
   previous screen, the Home tab, the music player collapsing into the mini player, closing player
   sheets, and leaving the player. The new **Back animation style** setting in **Settings →

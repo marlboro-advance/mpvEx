@@ -13,11 +13,15 @@ import android.net.Uri
 import app.gyrolet.mpvrx.domain.network.NetworkConnection
 import app.gyrolet.mpvrx.domain.network.NetworkFile
 import app.gyrolet.mpvrx.domain.network.NetworkPath
+import app.gyrolet.mpvrx.domain.network.encodeNetworkPathForUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
+import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPReply
 import java.io.IOException
 import java.io.InputStream
@@ -27,101 +31,68 @@ import java.time.Duration
 class FtpClient(
   private val connection: NetworkConnection,
 ) : NetworkClient {
+  private val controlMutex = Mutex()
+
+  @Volatile
   private var ftpClient: FTPClient? = null
 
   override suspend fun connect(): Result<Unit> =
-    withContext(Dispatchers.IO) {
-      var candidateToClose: FTPClient? = null
-      try {
-        val candidate = newClient(streaming = false)
-        candidateToClose = candidate
-        candidate.connect(connection.host, connection.port)
-        ensurePositiveReply(candidate, "FTP server refused connection")
-
-        if (!login(candidate)) throw IOException("FTP login failed")
-        if (!candidate.setFileType(FTP.BINARY_FILE_TYPE)) throw IOException("FTP binary mode was rejected")
-        candidate.enterLocalPassiveMode()
-        val _ = runCatching { candidate.sendCommand("OPTS UTF8 ON") }
-
-        val root = remotePath(NetworkPath.ROOT)
-        if (root != "/" && !candidate.changeWorkingDirectory(root)) {
-          throw IOException("FTP base path is unavailable (reply ${candidate.replyCode})")
-        }
-
-        ftpClient = candidate
-        candidateToClose = null
-        Result.success(Unit)
-      } catch (cancellation: CancellationException) {
-        closeClient(candidateToClose)
-        throw cancellation
-      } catch (error: Exception) {
-        closeClient(candidateToClose)
-        Result.failure(error)
-      }
+    withControlChannel {
+      val _ = openControlChannel()
     }
 
   override suspend fun disconnect() {
     withContext(Dispatchers.IO) {
-      val client = ftpClient
-      ftpClient = null
-      closeClient(client)
+      controlMutex.withLock { closeControlChannel() }
     }
   }
 
   override fun isConnected(): Boolean = ftpClient?.isConnected == true
 
   override suspend fun listFiles(path: String): Result<List<NetworkFile>> =
-    withContext(Dispatchers.IO) {
-      try {
-        var client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
-        if (!client.isConnected || !runCatching { client.sendNoOp() }.getOrDefault(false)) {
-          disconnect()
-          connect().getOrThrow()
-          client = ftpClient ?: throw IOException("FTP reconnect did not create a client")
-        }
+    withControlChannel {
+      var client = ftpClient ?: throw IOException("Not connected")
+      if (!client.isConnected || !runCatching { client.sendNoOp() }.getOrDefault(false)) {
+        client = openControlChannel()
+      }
 
-        val directory = NetworkPath.from(path)
-        val rawFiles = client.listFiles(remotePath(directory))
-        ensurePositiveReply(client, "FTP directory listing failed")
-        val files =
-          rawFiles.mapNotNull { file ->
-            val name = file.name.takeUnless { it == "." || it == ".." } ?: return@mapNotNull null
-            runCatching {
-              val filePath = directory.child(name)
-              NetworkFile(
-                name = name,
-                path = filePath.value,
-                isDirectory = file.isDirectory,
-                size = if (file.isDirectory) 0L else file.size,
-                lastModified = file.timestamp?.timeInMillis ?: 0,
-                mimeType = if (!file.isDirectory) NetworkMimeTypes.forFileName(name) else null,
-              )
-            }.getOrNull()
-          }
-        Result.success(files)
-      } catch (cancellation: CancellationException) {
-        throw cancellation
-      } catch (error: Exception) {
-        Result.failure(error)
+      val directory = NetworkPath.from(path)
+      listDirectory(client, directory).mapNotNull { file ->
+        val name = file.name.takeUnless { it == "." || it == ".." } ?: return@mapNotNull null
+        runCatching {
+          val filePath = directory.child(name)
+          NetworkFile(
+            name = name,
+            path = filePath.value,
+            isDirectory = file.isDirectory,
+            size = if (file.isDirectory) 0L else file.size,
+            lastModified = file.timestamp?.timeInMillis ?: 0,
+            mimeType = if (!file.isDirectory) NetworkMimeTypes.forFileName(name) else null,
+          )
+        }.getOrNull()
       }
     }
 
   override suspend fun getFileSize(path: String): Result<Long> =
-    withContext(Dispatchers.IO) {
-      try {
-        val client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
-        val wirePath = remotePath(NetworkPath.from(path))
-        val file = client.mlistFile(wirePath) ?: client.listFiles(wirePath).firstOrNull()
-        if (file == null || file.isDirectory || file.size < 0L) {
-          Result.failure(IOException("FTP file size is unavailable"))
-        } else {
-          Result.success(file.size)
+    withControlChannel {
+      val client = ftpClient ?: throw IOException("Not connected")
+      val filePath = NetworkPath.from(path)
+      if (filePath.isRoot) throw IOException("FTP file size is unavailable")
+
+      val wirePath = remotePath(filePath)
+      val size = client.getSize(wirePath)?.toLongOrNull()
+      if (size != null && size >= 0L) return@withControlChannel size
+
+      val file =
+        client.mlistFile(wirePath) ?: run {
+          val parent = NetworkPath.from(filePath.value.substringBeforeLast('/'))
+          val name = filePath.value.substringAfterLast('/')
+          listDirectory(client, parent).firstOrNull { it.name == name }
         }
-      } catch (cancellation: CancellationException) {
-        throw cancellation
-      } catch (error: Exception) {
-        Result.failure(error)
+      if (file == null || file.isDirectory || file.size < 0L) {
+        throw IOException("FTP file size is unavailable")
       }
+      file.size
     }
 
   override suspend fun getFileStream(
@@ -191,14 +162,89 @@ class FtpClient(
             .trim()
             .removePrefix("[")
             .removeSuffix("]")
-        val uri = URI("ftp", null, host, connection.port, remotePath(NetworkPath.from(path)), null, null)
-        Result.success(Uri.parse(uri.toASCIIString()))
+        val origin = URI("ftp", null, host, connection.port, null, null, null)
+        val encodedPath = encodeNetworkPathForUrl(remotePath(NetworkPath.from(path)))
+        Result.success(Uri.parse("${origin.toASCIIString()}$encodedPath"))
       } catch (cancellation: CancellationException) {
         throw cancellation
       } catch (error: Exception) {
         Result.failure(error)
       }
     }
+
+  private suspend fun <T> withControlChannel(operation: () -> T): Result<T> =
+    withContext(Dispatchers.IO) {
+      controlMutex.withLock {
+        try {
+          Result.success(operation())
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (error: Exception) {
+          Result.failure(error)
+        }
+      }
+    }
+
+  private fun openControlChannel(): FTPClient {
+    closeControlChannel()
+    val client = newClient(streaming = false)
+    try {
+      client.connect(connection.host, connection.port)
+      ensurePositiveReply(client, "FTP server refused connection")
+
+      if (!login(client)) throw IOException("FTP login failed")
+      if (!client.setFileType(FTP.BINARY_FILE_TYPE)) throw IOException("FTP binary mode was rejected")
+      client.enterLocalPassiveMode()
+      val _ = runCatching { client.sendCommand("OPTS UTF8 ON") }
+
+      val root = remotePath(NetworkPath.ROOT)
+      if (root != "/" && !client.changeWorkingDirectory(root)) {
+        throw IOException("FTP base path is unavailable (reply ${client.replyCode})")
+      }
+
+      ftpClient = client
+      return client
+    } catch (error: Exception) {
+      closeClient(client)
+      throw error
+    }
+  }
+
+  private fun closeControlChannel() {
+    val client = ftpClient
+    ftpClient = null
+    closeClient(client)
+  }
+
+  private fun listDirectory(
+    client: FTPClient,
+    directory: NetworkPath,
+  ): Array<FTPFile> {
+    // Some servers glob path arguments to LIST. CWD treats the path literally.
+    if (!client.changeWorkingDirectory(remotePath(directory))) {
+      throw IOException("FTP directory is unavailable (reply ${client.replyCode})")
+    }
+
+    // The MLST feature advertises both MLST and MLSD.
+    if (client.hasFeature("MLST")) {
+      val files = client.mlistDir()
+      when (client.replyCode) {
+        FTPReply.UNRECOGNIZED_COMMAND,
+        FTPReply.SYNTAX_ERROR_IN_ARGUMENTS,
+        FTPReply.COMMAND_NOT_IMPLEMENTED,
+        FTPReply.COMMAND_NOT_IMPLEMENTED_FOR_PARAMETER,
+        -> Unit
+        else -> {
+          ensurePositiveReply(client, "FTP directory listing failed")
+          return files
+        }
+      }
+    }
+
+    val files = client.listFiles()
+    ensurePositiveReply(client, "FTP directory listing failed")
+    return files
+  }
 
   private fun remotePath(path: NetworkPath): String {
     val segments = NetworkPath.from(connection.path).segments + path.segments
