@@ -104,7 +104,7 @@ object ScreenshotSaver {
             positionSeconds = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0,
           )
         val tempFile =
-          if (MediaCodecEmbed.isActive()) {
+          if (isDirectOutputActive()) {
             captureDirectOutput(
               context = context,
               extension = settings.format.extension,
@@ -151,7 +151,7 @@ object ScreenshotSaver {
             positionSeconds = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0,
           )
         val tempFile =
-          if (MediaCodecEmbed.isActive()) {
+          if (isDirectOutputActive()) {
             captureDirectOutput(
               context = context,
               extension = ScreenshotFormat.PNG.extension,
@@ -268,7 +268,9 @@ object ScreenshotSaver {
   ): File? {
     val host = context.findPlayerActivity()?.player ?: return null
     val (width, height) = nativeVideoSize() ?: (host.width to host.height)
-    val bitmap = host.captureDirectVideoFrame(width, height, includeSubtitles) ?: return null
+    val bitmap =
+      host.captureDirectVideoFrame(width, height, includeSubtitles, isHdr = isHdrVideo())
+        ?: return null
     val output = File(context.cacheDir, "mpvrx_snapshot_direct.$extension")
     output.delete()
     try {
@@ -279,6 +281,29 @@ object ScreenshotSaver {
       bitmap.recycle()
     }
     return output.takeIf { it.exists() && it.length() > 0L }
+  }
+
+  private fun isDirectOutputActive(): Boolean {
+    val currentVo = PlaybackSession.getPropertyString("current-vo")
+    if (!currentVo.isNullOrBlank()) {
+      return currentVo == "mediacodec_embed"
+    }
+    return MediaCodecEmbed.isActive()
+  }
+
+  private fun isHdrVideo(): Boolean {
+    val gamma =
+      (
+        PlaybackSession.getPropertyString("video-params/gamma")
+          ?: PlaybackSession.getPropertyString("video-out-params/gamma")
+      )?.lowercase(Locale.US)
+    if (gamma == "pq" || gamma == "hlg" || gamma == "st2084" || gamma == "arib-std-b67") {
+      return true
+    }
+    val matrix = PlaybackSession.getPropertyString("video-params/colormatrix")?.lowercase(Locale.US)
+    if (matrix == "dolbyvision") return true
+    val sigPeak = PlaybackSession.getPropertyDouble("video-params/sig-peak")
+    return sigPeak != null && sigPeak > 1.0
   }
 
   private fun nativeVideoSize(): Pair<Int, Int>? {
