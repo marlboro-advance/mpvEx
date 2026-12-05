@@ -6,6 +6,7 @@ package app.gyrolet.mpvrx.ui.player
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.os.Build
@@ -216,19 +217,34 @@ abstract class MpvSurfaceHost(
     width: Int,
     height: Int,
     includeOverlay: Boolean,
+    isHdr: Boolean = false,
   ): Bitmap? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || width <= 0 || height <= 0) return null
     val surface = renderSurface?.takeIf { it.isValid } ?: return null
     val frame =
       suspendCancellableCoroutine<Bitmap?> { continuation ->
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap =
+          if (!isHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Bitmap.createBitmap(
+              width,
+              height,
+              Bitmap.Config.ARGB_8888,
+              true,
+              ColorSpace.get(ColorSpace.Named.BT709),
+            )
+          } else {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+          }
         try {
           PixelCopy.request(
             surface,
             bitmap,
             { result ->
               if (result == PixelCopy.SUCCESS) {
-                continuation.resume(bitmap) { _, undelivered, _ -> undelivered.recycle() }
+                if (!isHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                  bitmap.setColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+                }
+                continuation.resume(bitmap) { _, undelivered, _ -> undelivered?.recycle() }
               } else {
                 bitmap.recycle()
                 continuation.resume(null)
