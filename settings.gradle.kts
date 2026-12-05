@@ -9,6 +9,8 @@ pluginManagement {
         excludeGroup("com.google.devtools.ksp")
       }
     }
+    // Google-hosted Maven Central mirror avoids transient rate limits on repo.maven.apache.org.
+    maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     gradlePluginPortal()
   }
@@ -20,6 +22,8 @@ dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
     google()
+    // Keep a mirror ahead of Maven Central so builds can resolve Central artifacts during 429s.
+    maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     exclusiveContent {
       forRepository {
