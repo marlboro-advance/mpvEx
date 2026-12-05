@@ -530,7 +530,14 @@ class ThumbnailRepository(
         repositoryScope.launch {
           var i = state.nextIndex
           while (i < filteredVideos.size) {
-            val batchEnd = (i + workLimits.parallelism).coerceAtMost(filteredVideos.size)
+            // MediaStore/Auto use Android's thumbnail service. Keep background requests
+            // serialized so visible cards retain decoder and Binder capacity while scrolling.
+            val backgroundParallelism =
+              when (browserPreferences.thumbnailGenerator.get()) {
+                ThumbnailGenerator.Auto, ThumbnailGenerator.MediaStore -> 1
+                ThumbnailGenerator.Native -> workLimits.parallelism
+              }
+            val batchEnd = (i + backgroundParallelism).coerceAtMost(filteredVideos.size)
             coroutineScope {
               (i until batchEnd)
                 .map { index ->
