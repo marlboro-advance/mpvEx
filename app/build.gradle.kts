@@ -303,6 +303,9 @@ android {
 
   @Suppress("UnstableApiUsage")
   androidResources {
+    // Android 11+ requires resources.arsc to be uncompressed and 4-byte aligned.
+    // AGP's APK packaging/zipalign pipeline aligns the stored entry automatically.
+    noCompress += "arsc"
     generateLocaleConfig = true
   }
 
