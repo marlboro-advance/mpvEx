@@ -184,6 +184,21 @@ private const val AVATAR_FILE_PREFIX = "profile_avatar_"
 private const val AVATAR_SIZE_PX = 512
 private val SHELF_VIDEO_CARD_WIDTH = 214.dp
 private val SHELF_AUDIO_CARD_WIDTH = 120.dp
+private val NewestVideoFirst = compareByDescending<Video> { it.dateAdded }.thenBy { it.path }
+
+/**
+ * The newest [SHELF_LIMIT] videos, newest first. Keeps only that many while it walks the library
+ * instead of sorting all of it, because it also runs on the main thread when the tab is rebuilt.
+ */
+private fun latestShelfVideos(videos: List<Video>): List<Video> {
+  val oldestOnTop = java.util.PriorityQueue<Video>(SHELF_LIMIT + 1) { a, b -> NewestVideoFirst.compare(b, a) }
+  for (video in videos) {
+    if (video.isAudio) continue
+    oldestOnTop.add(video)
+    if (oldestOnTop.size > SHELF_LIMIT) oldestOnTop.poll()
+  }
+  return oldestOnTop.sortedWith(NewestVideoFirst)
+}
 
 /** Personal hub that folds Recents, Playlists and Snapshots into one bottom-navigation tab. */
 @Serializable
@@ -249,16 +264,14 @@ object ProfileScreen : Screen {
         val latestVideos =
           remember(recentlyAddedViewModel) {
             recentlyAddedViewModel.videos
-              .map { videos ->
-                videos
-                  .asSequence()
-                  .filterNot { it.isAudio }
-                  .sortedWith(compareByDescending<Video> { it.dateAdded }.thenBy { it.path })
-                  .take(SHELF_LIMIT)
-                  .toList()
-              }.flowOn(Dispatchers.Default)
+              .map(::latestShelfVideos)
+              .flowOn(Dispatchers.Default)
           }
-        latestVideos.collectAsStateWithLifecycle(initialValue = emptyList()).value
+        // This tab is rebuilt whenever a pushed screen such as Settings covered it. Starting from an
+        // empty list drew "No videos found" for a frame before the shelf, so the first frame uses the
+        // library the view model already holds.
+        val initialLatest = remember(recentlyAddedViewModel) { latestShelfVideos(recentlyAddedViewModel.videos.value) }
+        latestVideos.collectAsStateWithLifecycle(initialValue = initialLatest).value
       } else {
         emptyList()
       }

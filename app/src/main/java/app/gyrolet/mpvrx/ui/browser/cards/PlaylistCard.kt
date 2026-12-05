@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.database.entities.PlaylistEntity
+import app.gyrolet.mpvrx.database.entities.PlaylistItemEntity
 import app.gyrolet.mpvrx.database.repository.PlaylistRepository
 import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.domain.media.model.VideoFolder
@@ -74,11 +75,18 @@ import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.ui.tv.tvFocusMemory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenu as DropdownMenu
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+
+// The last preview rows seen per playlist. A card composed again (scrolled back into view, or on a
+// tab rebuilt after Settings covered it) draws its covers on the first frame instead of flashing
+// its placeholder while the database answers. Two rows per playlist.
+private val lastPreviewItems = ConcurrentHashMap<Int, List<PlaylistItemEntity>>()
 
 /**
  * Card for displaying a playlist item.
@@ -129,8 +137,10 @@ fun PlaylistCard(
   val showNetworkThumbnails by appearancePreferences.showNetworkThumbnails.collectAsState()
   val previewItems by
     remember(repository, playlist.id) {
-      repository.observePlaylistPreviewItems(playlist.id, 2)
-    }.collectAsState(initial = emptyList())
+      repository
+        .observePlaylistPreviewItems(playlist.id, 2)
+        .onEach { items -> lastPreviewItems[playlist.id] = items }
+    }.collectAsState(initial = lastPreviewItems[playlist.id].orEmpty())
   val firstItem = previewItems.firstOrNull()
   val secondItem = previewItems.getOrNull(1)
   val density = LocalDensity.current

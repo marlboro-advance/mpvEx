@@ -1288,6 +1288,7 @@ fun PlayerControls(
               // The lowest visible surface rests on the bottom safe area, with no extra gap below it.
               // Its transparent glass shadow room may extend into the inset.
               val lowestBand = bottomStack.firstOrNull { bandHeight(it) > 0.dp }
+              val topmostBand = bottomStack.lastOrNull { bandHeight(it) > 0.dp }
               val restingEdge = -portraitInset(lowestBand)
               // A thin or missing safe area (no navigation bar, or a hidden gesture bar that reports no
               // height) left that surface on the screen edge. It keeps a minimum gap instead: the top
@@ -1299,12 +1300,23 @@ fun PlayerControls(
                   lowestBand == BottomSlot.Playback -> playbackShadowRoom
                   else -> 0.dp
                 }
+              // The landscape seekbar centres its track and timers in its touch row, which already
+              // keeps them that far off the edge; lifting the row as well floated it above the top bar.
+              val lowestBandClearsEdge = !isPortrait && lowestBand == BottomSlot.Seekbar
               val bottomSafeArea = with(density) { bottomSafeAreaInsets.getBottom(density).toDp() }
               val minimumBottomGap = if (isPortrait) PortraitSectionGap else spacing.small
               val visibleBottomGap = bottomSafeArea + restingEdge + lowestBandShadowRoom
-              val clusterEdge = restingEdge + (minimumBottomGap - visibleBottomGap).coerceAtLeast(0.dp)
+              val clusterEdge =
+                if (lowestBandClearsEdge) {
+                  restingEdge
+                } else {
+                  restingEdge + (minimumBottomGap - visibleBottomGap).coerceAtLeast(0.dp)
+                }
               val clusterGap = if (isPortrait) PortraitSectionGap else spacing.extraSmall
-              val customButtonsGap = spacing.smaller * 2
+              // Above a landscape seekbar the custom buttons keep the same gap as the buttons below it:
+              // the track sits mid-row, so the row's own room is already on both sides of it.
+              val customButtonsGap =
+                if (!isPortrait && topmostBand == BottomSlot.Seekbar) clusterGap else spacing.smaller * 2
               val bandCenters = HashMap<BottomSlot, Dp>()
               var nextBandBottom = clusterEdge
               var bottomClusterTop = clusterEdge
