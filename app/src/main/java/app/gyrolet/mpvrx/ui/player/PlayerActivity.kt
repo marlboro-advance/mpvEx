@@ -31,6 +31,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -164,6 +166,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
@@ -172,6 +175,29 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import app.gyrolet.mpvrx.preferences.preference.collectAsState as collectPreferenceAsState
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
+
+/**
+ * Supplies Compose animations started from Activity lifecycle coroutines with a frame clock.
+ *
+ * lifecycleScope has a Main dispatcher but is not a composition scope, so Compose animation
+ * APIs that call withFrameNanos otherwise fail when predictive Back is cancelled.
+ */
+private object PlayerMonotonicFrameClock : MonotonicFrameClock {
+  override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
+    suspendCancellableCoroutine { continuation ->
+      val choreographer = Choreographer.getInstance()
+      val callback =
+        Choreographer.FrameCallback { frameTimeNanos ->
+          if (continuation.isActive) {
+            continuation.resumeWith(Result.success(onFrame(frameTimeNanos)))
+          }
+        }
+      choreographer.postFrameCallback(callback)
+      continuation.invokeOnCancellation {
+        choreographer.removeFrameCallback(callback)
+      }
+    }
+}
 
 /**
  * Main player activity that handles video playback using the MPV library.
@@ -1087,7 +1113,7 @@ class PlayerActivity :
           handleBackPress()
           if (sheetDrag != null && PlayerSheetTransitions.drag === sheetDrag) {
             predictivePlayerSheetRestoreJob =
-              lifecycleScope.launch {
+              lifecycleScope.launch(PlayerMonotonicFrameClock) {
                 if (pendingBackNavigationBackgroundTransition) delay(1_000L)
                 if (PlayerSheetTransitions.drag === sheetDrag) {
                   PlayerSheetTransitions.restoreDrag(sheetDrag, PlayerSheetTransitions.reducedMotion)
@@ -1171,7 +1197,7 @@ class PlayerActivity :
       predictivePlayerSheetDrag = null
       if (animate && !PlayerSheetTransitions.reducedMotion && ValueAnimator.areAnimatorsEnabled()) {
         predictivePlayerSheetRestoreJob =
-          lifecycleScope.launch {
+          lifecycleScope.launch(PlayerMonotonicFrameClock) {
             PlayerSheetTransitions.restoreDrag(active, reduceMotion = false)
           }
       } else {
