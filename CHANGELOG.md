@@ -2,67 +2,129 @@
 
 These notes are written in plain English and focus on what changed for real use.
 
-## Unreleased
+## 3.3.0 — Resonance
 
-- **Visualizers react to voices:** Every visualizer now responds to singing and speech as well as
-  the beat. Each word sends a ripple through Blob, Galaxy, and Particle, a ring down the Cuboid
-  tunnel, and a lift through the middle of the wavy seekbar, and Blob and Galaxy shift color with
-  the voice. A solo instrument in the vocal range, such as a lead guitar, can also trigger them.
-- **Free visualizer rotation:** Drag Blob or Galaxy to turn it a full 360 degrees in any direction,
-  including over the top and underneath. With reduced motion on, Blob now follows your drags too;
-  only its automatic spin stays off.
-- **Video renderer:** `gpu-next` is on by default when no renderer preference has been saved.
-  Vulkan remains opt-in.
-- **FTP browsing:** Folders with square brackets now show their contents, and files with special
-  characters in their names can be opened from those folders.
-- **Startup stability:** Fixed a crash while checking for updates that was reported with the Coral
-  theme. No theme change is needed.
-- **Predictive back everywhere:** Swiping back previews where it goes on Android 14 and newer: the
-  previous screen, the Home tab, the music player collapsing into the mini player, closing player
-  sheets, and leaving the player. The new **Back animation style** setting in **Settings →
-  Appearance** replaces the screen transition style. Choose **Expressive**, **Peek**, or
-  **Soft fade**. The selected style also animates opening screens and switching tabs. Expressive
-  is the default and replaces saved Card selections. Pages that slide away on Back exit through
-  the edge where the swipe started.
-- **Video opening and controls animations:** Both default to **Off** and offer four styles. The opening
-  animations are **Fade**, **Cinematic**, **Iris**, and **Curtain**, and they start once the first
-  frame appears instead of uncovering a black screen. The controls styles are **Slide**, **Fade**,
-  **Cinematic**, and **Bounce**, and every controls style now follows **Animation speed**.
-- **Faster local browsing:** Folder, Tree, and Library show playable files before optional metadata
-  finishes loading. Tree View and the hidden-folder picker can reach deeply nested `.nomedia` and
-  dot folders without changing which folders are allowed by your hidden-folder settings.
-- **Browsing with the mini player:** Folders, playlists, snapshots, network lists, downloads, the
-  Secure Folder, and file pickers no longer cut off early. The last item and selection actions stay
-  reachable above the mini player.
-- **Rounded browser bars:** The legacy navigation bar is rounded along the top, and browser
-  headers keep their rounded lower corners when you select items.
-- **Folder emblems:** Common folders such as Download, Camera, Movies, Screenshots, WhatsApp,
-  Telegram, and Instagram show a faint icon on their folder art. Folders with a custom icon keep it.
-- **More accurate folder counts:** Tree View counts videos that are on storage but not yet indexed by
-  Android, including ones inside folders Android already lists, and adds their known durations to
-  folder totals. Refreshing the storage list rebuilds the tree once instead of once per volume.
-- **Blacklists per media type:** A folder blacklisted for video only still shows its audio when the
-  browser includes audio, in both Folder and Tree View, and parent folders no longer count
-  blacklisted files. Playlists still find their items in blacklisted folders.
-- **Minimum duration:** Folder listings now hide files shorter than the minimum duration once their
-  length is known, as the Library already did.
-- **Google Play build:** Tree View works with your granted folders even without media permission,
-  like Folder View. Files that only a granted folder can show, such as dot files, now also appear in
-  folders Android lists (Folder, Tree, Library, and Music). Whitelists and blacklists match granted
-  folders by their real location.
-- **Scanning fix:** Only the real `Android/data` folder gets its scanning exception. A folder whose
-  name merely starts the same way, such as `Android/database`, skips cache and temp folders as usual.
-- **Lighter animations:** The now-playing bars, loading placeholders, the dimmed backdrop behind
-  player sheets, the blur on nearby lyrics lines, and expand arrows now only redraw while they
-  animate instead of rebuilding their part of the screen every frame. The playlist sheet redraws
-  only the tracks that changed.
-- **Smoother everyday screens:** Lyrics, the lyrics editor, the lyric line under the music controls,
-  the audiobook chapter list, and the audio waveform follow playback without rebuilding the whole
-  screen on every position update. Scrolling no longer rebuilds the navigation bar while its labels
-  slide away, and swiping album art or changing tracks redraws only what moves. Long lists such as
-  downloads, snapshots, fonts, and Jellyfin libraries reuse rows of the same kind. Copy, move, and
-  Secure Folder progress updates about 20 times a second instead of after every 8 KB, so the screen
-  behind the progress dialog stays responsive.
+**Release date:** December 5, 2026 · [Compare every change since 3.2.0 →](https://github.com/Riteshp2001/mpvRx/compare/v3.2.0...v3.3.0)
+
+<p align="center"><strong>Visualizers that sing along. Back gestures that show the way.</strong><br />Voice-reactive visualizers · Predictive back everywhere · Faster folders · Steadier NAS streaming · Beta updates</p>
+
+Every visualizer now reacts to **voices** as well as the beat, and **predictive back** previews where you are going from every screen, the music player, and player sheets. Local folders appear sooner and count more accurately, network shares keep up with high-bitrate video, and sideload builds can follow **signed beta builds** straight from a notification.
+
+> **ℹ️ Build tags used below:** `FongMi` = FongMi APK only · `Sideload` = every build except Google Play · no tag = every build.
+
+---
+
+### 🧭 At a glance
+
+| | Feature | Where to find it | Build |
+| :-: | --- | --- | :-: |
+| 🎤 | **Visualizers react to voices** and turn a full 360° | Music player → Visualizer | All |
+| ↩️ | **Predictive back** with three animation styles | Settings → Appearance → Animations → Back animation style | All |
+| 🎬 | **Video opening and controls animations** | Settings → Appearance → Animations | All |
+| 🗂️ | **Faster folders**, folder emblems, and accurate counts | Home → Folder / Tree / Library | All |
+| 📡 | **Steadier SMB and SFTP streaming** for 4K remuxes | Network | All |
+| 📻 | **SHOUTcast radio** mounts open again | Network → Stream URL / playlists | All |
+| 🗜️ | **Compress from Media Info** | Media Info → Compress | All |
+| 🧪 | **Beta Update** notifications for CI builds | Settings → About → Updates → Beta Update | `Sideload` |
+
+---
+
+### ✨ Release highlights
+
+#### 🎤 Visualizers that react to voices
+
+Every visualizer now responds to singing and speech as well as the beat. Each word sends a ripple through **Blob**, **Galaxy**, and **Particle**, a ring down the **Cuboid** tunnel, and a lift through the middle of the wavy seekbar, while Blob and Galaxy shift color with the voice. A solo instrument in the vocal range, such as a lead guitar, can trigger them too.
+
+- **Free rotation:** drag Blob or Galaxy to turn it a full 360 degrees in any direction, including over the top and underneath. With reduced motion on, Blob still follows your drags; only its automatic spin stays off.
+- **Straight from the decoder:** FongMi builds feed the visualizers the audio mpv decodes, in time with what you hear, so they no longer need the microphone permission. · `FongMi`
+
+#### ↩️ Predictive back everywhere
+
+On Android 14 and newer, swiping back previews where it goes: the previous screen, the Home tab, the music player collapsing into the mini player, closing player sheets, and leaving the player. Pages that slide away exit through the edge where the swipe started.
+
+- The new **Back animation style** setting replaces the screen transition style. Choose **Expressive**, **Peek**, or **Soft fade**; the same style animates opening screens and switching tabs. Expressive is the default and replaces saved Card selections.
+- The first frame of a back swipe no longer shows the page underneath through the page you are leaving (#717).
+- Tabs stay ready once you have visited them, so switching back is instant, and returning from a child screen selects the right tab. The Profile tab's Recently added shelf and playlist covers no longer flash their placeholders when you come back from Settings.
+
+#### 🗂️ Faster, more accurate local browsing
+
+- **Files first:** Folder, Tree, and Library show playable files before optional metadata finishes loading. Tree View and the hidden-folder picker reach deeply nested `.nomedia` and dot folders without changing which folders your hidden-folder settings allow.
+- **Folder emblems:** common folders such as Download, Camera, Movies, Screenshots, WhatsApp, Telegram, and Instagram show a faint icon on their folder art. Folders with a custom icon keep it.
+- **Accurate counts:** Tree View counts videos that are on storage but not yet indexed by Android, including ones inside folders Android already lists, and adds their known durations to folder totals. Refreshing the storage list rebuilds the tree once instead of once per volume.
+- **Blacklists per media type:** a folder blacklisted for video only still shows its audio when the browser includes audio, in both Folder and Tree View, and parent folders no longer count blacklisted files. Playlists still find their items in blacklisted folders.
+- **Minimum duration:** folder listings hide files shorter than the minimum duration once their length is known, as the Library already did.
+
+#### 📡 Network streaming that keeps up
+
+- **SMB:** each stream keeps up to three 512 KiB reads in flight instead of waiting for one 256 KiB read at a time, so Wi-Fi latency spikes no longer starve high-bitrate 4K remuxes. Short reads ask for no more than before, and files that are still being written on the server (a download or a seed) open instead of failing with a sharing violation (#1073).
+- **SFTP:** abandoning a stream after a seek ends its channel at once instead of waiting, without a timeout, for the server to drain it. At most eight channels are open at a time, below OpenSSH's default limit of ten, so rapid seeking and resuming deep into a file no longer stall playback (#1074).
+- **FTP:** listings use MLSD and MLST where the server offers them. Folders with square brackets show their contents, and files with special characters in their names open from those folders.
+- **Radio:** SHOUTcast mounts such as `http://host:port/;stream/1` play again through a small local relay that keeps their stream titles, and direct radio URLs skip yt-dlp.
+
+---
+
+### 🆕 What's new
+
+#### 🎬 Playback and picture
+
+- **Video opening and controls animations** both default to **Off** and offer four styles each. The opening animations, **Fade**, **Cinematic**, **Iris**, and **Curtain**, start once the first frame appears instead of uncovering a black screen. The controls styles, **Slide**, **Fade**, **Cinematic**, and **Bounce**, all follow **Animation speed**.
+- **Format logos:** Media Info and the player's format badges show logos for common video and audio formats.
+- **Screenshots with MediaCodec embed:** screenshots and frame captures work while `vo=mediacodec_embed` (MediaCodec embed and Dolby Vision passthrough) is active, at the video's native size and with subtitles when included (#1053).
+- **Cast:** a Cast session belongs to the app rather than the player that started it, so the remote keeps working after that player closes or Android recreates mpvRx, and the seek bar holds its target while the receiver catches up.
+
+#### 📚 Library and files
+
+- **Compress from Media Info:** videos opened from other apps can be compressed from the Media Info screen. The output goes to Movies/Compressor when the source folder is not writable (#1055).
+- The Library delete confirmation lists the files it will delete (#1057).
+- **Google Play build:** Tree View works with your granted folders even without media permission, like Folder View. Files that only a granted folder can show, such as dot files, also appear in folders Android lists (Folder, Tree, Library, and Music), and whitelists and blacklists match granted folders by their real location.
+
+#### 🔄 Updates
+
+- **Beta Update:** enable **Settings → About → Updates → Beta Update** to be notified about signed builds from successful CI runs. Tap **Download** in the notification to download the APK and start installation. Beta builds may contain bugs. · `Sideload`
+
+---
+
+### 🔧 Improvements and fixes
+
+#### 🎮 Player
+
+- The first moments of audio are no longer muted when a file loads; playback starts after the audio guard releases (#1047).
+- Video-to-Audio playback keeps playing in the background (#1064). The music player's system bars follow the theme, and a sought chapter stays highlighted (#717).
+- The lowest row of video controls keeps a gap from the screen edge when the navigation bar is hidden, matching the top bar's margin in landscape. Above a landscape seekbar, the custom (Lua) buttons sit as far from the track as the buttons below it (#717).
+- Anime4K reads Android's thermal headroom the right way round and ignores invalid readings (#1058).
+- Imported YouTube cookies always win over stale cookie options in custom yt-dlp options or `mpv.conf`.
+- The media notification draws the repeat-off icon correctly and labels each repeat mode.
+
+#### 🎵 Music and library
+
+- Artists and Albums read Matroska tags from `.mka` files (#1060).
+- Up-next rows load covers at row size through the shared thumbnail cache, the player's volume sync runs only while it is visible, and the music playlists tab and library sorting do less work.
+- Folders, playlists, snapshots, network lists, downloads, the Secure Folder, and file pickers no longer cut off early with the mini player showing; the last item and selection actions stay reachable above it.
+- Only the real `Android/data` folder gets its scanning exception. A folder whose name merely starts the same way, such as `Android/database`, skips cache and temp folders as usual.
+
+#### ⚡ Performance and stability
+
+- **Lighter animations:** the now-playing bars, loading placeholders, the dimmed backdrop behind player sheets, the blur on nearby lyrics lines, and expand arrows redraw only while they animate. The playlist sheet redraws only the tracks that changed.
+- **Smoother everyday screens:** lyrics, the lyrics editor, the lyric line under the music controls, the audiobook chapter list, and the audio waveform follow playback without rebuilding the whole screen on every position update. Scrolling no longer rebuilds the navigation bar while its labels slide away, and long lists such as downloads, snapshots, fonts, and Jellyfin libraries reuse rows of the same kind. Copy, move, and Secure Folder progress updates about 20 times a second, so the screen behind the progress dialog stays responsive.
+- Background CPU use is lower, and processes Android ends while cached are no longer reported as crashes (#1061).
+- Fixed a crash while checking for updates that was reported with the Coral theme. No theme change is needed.
+
+#### 📺 Android TV
+
+- Leaving MediaCodec playback is faster, and D-pad focus reaches the subtitle actions (#1063).
+
+#### 🎨 Look and feel
+
+- The legacy navigation bar is rounded along the top, and browser headers keep their rounded lower corners when you select items.
+
+---
+
+### 🧹 Changes to previous features
+
+- **Back animation style** replaces the screen transition style, and **Expressive** replaces saved **Card** selections.
+- **Supported Codecs** shows HDR support with the original text chip again instead of codec logos, and the player's format badges no longer show the subtitle format or CC/SDH badges (#717).
+- **Video renderer:** `gpu-next` stays off unless you turn it on in **Settings → Decoder**. Vulkan remains opt-in.
+- Visualizers no longer ask for the microphone permission. · `FongMi`
 
 ## 3.2.0 — Playback
 
