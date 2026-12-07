@@ -43,6 +43,7 @@ internal object AudiobookPlayback {
   const val EXTRA_BOOK_ID = "app.gyrolet.mpvrx.AUDIOBOOK_ID"
   const val EXTRA_TRACK_ID = "app.gyrolet.mpvrx.AUDIOBOOK_TRACK_ID"
   const val EXTRA_POSITION_MS = "app.gyrolet.mpvrx.AUDIOBOOK_POSITION_MS"
+  private const val CHAPTER_RESTART_THRESHOLD_MS = 3_000L
 
   private val dao by lazy { GlobalContext.get().get<AudiobookDao>() }
   private val json by lazy { GlobalContext.get().get<Json>() }
@@ -329,6 +330,23 @@ internal object AudiobookPlayback {
   fun currentChapter(): AudiobookChapter? {
     val progress = PlaybackSession.audiobookProgress() ?: return null
     return chapters.value.lastOrNull { it.trackId == progress.item.trackId && it.startMs <= progress.positionMs }
+  }
+
+  /** Moves a chapter along the book. Going back first returns to the start of a chapter well under way. */
+  fun stepChapter(direction: Int) {
+    val progress = PlaybackSession.audiobookProgress() ?: return
+    val book = _book.value?.takeIf { it.book.id == progress.item.bookId } ?: return
+    val position = book.positionInBook(progress.item.trackId, progress.positionMs)
+    val timeline = _chapters.value
+    val index = timeline.indexOfLast { it.bookStartMs <= position }
+    val current = timeline.getOrNull(index)
+    val target =
+      if (direction < 0 && current != null && position - current.bookStartMs > CHAPTER_RESTART_THRESHOLD_MS) {
+        current
+      } else {
+        timeline.getOrNull(index + direction)
+      }
+    target?.let { seekInBook(it.bookStartMs) }
   }
 
   fun resumeAtEnd() {

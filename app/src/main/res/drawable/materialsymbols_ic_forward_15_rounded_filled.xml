@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols forward_10 with its "0" swapped for forward_5's "5"; the set has no 15-second icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="24dp"
+  android:height="24dp"
+  android:viewportWidth="960"
+  android:viewportHeight="960">
+  <path
+    android:fillColor="#000000"
+    android:pathData="M480,880q-75,0 -140.5,-28.5t-114,-77q-48.5,-48.5 -77,-114T120,520q0,-75 28.5,-140.5t77,-114q48.5,-48.5 114,-77T480,160h6l-34,-34q-12,-12 -11.5,-28t11.5,-28q12,-12 28.5,-12.5T509,69l103,103q12,12 12,28t-12,28L509,331q-12,12 -28.5,11.5T452,330q-11,-12 -11.5,-28t11.5,-28l34,-34h-6q-117,0 -198.5,81.5T200,520q0,117 81.5,198.5T480,800q117,0 198.5,-81.5T760,520q0,-17 11.5,-28.5T800,480q17,0 28.5,11.5T840,520q0,75 -28.5,140.5t-77,114q-48.5,48.5 -114,77T480,880Z" />
+  <group android:translateX="-10">
+    <path
+      android:fillColor="#000000"
+      android:pathData="M360,460h-30q-13,0 -21.5,-8.5T300,430q0,-13 8.5,-21.5T330,400h60q13,0 21.5,8.5T420,430v180q0,13 -8.5,21.5T390,640q-13,0 -21.5,-8.5T360,610v-150Z" />
+  </group>
+  <group android:translateX="70">
+    <path
+      android:fillColor="#000000"
+      android:pathData="M520,640H410q-13,0 -21.5,-8.5T380,610q0,-13 8.5,-21.5T410,580h90v-40h-90q-13,0 -21.5,-8.5T380,510v-80q0,-13 8.5,-21.5T410,400h120q13,0 21.5,8.5T560,430q0,13 -8.5,21.5T530,460h-90v40h90q13,0 21.5,8.5T560,530v70q0,17 -11.5,28.5T520,640Z" />
+  </group>
+</vector>

@@ -48,6 +48,7 @@ import app.gyrolet.mpvrx.ui.player.screenshot.ScreenshotFormat
 import app.gyrolet.mpvrx.ui.preferences.components.SwitchPreference
 import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.currentMpvConfigOverrideOptions
+import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.popSafely
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
@@ -254,6 +255,24 @@ object PlayerPreferencesScreen : ScrollableSettingsScreen {
                     )
                   },
                 )
+
+                PreferenceDivider()
+              }
+
+              DevicePreference(R.string.pref_playback_notification_title) {
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_playback_notification_title),
+                    title = { Text(stringResource(R.string.pref_playback_notification_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_playback_notification_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    onClick = { backstack.navigateTo(PlaybackNotificationPreferencesScreen) },
+                  )
+                }
 
                 PreferenceDivider()
               }

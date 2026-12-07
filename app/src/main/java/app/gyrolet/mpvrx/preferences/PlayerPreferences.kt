@@ -168,6 +168,24 @@ class PlayerPreferences(
   val repeatMode = preferenceStore.getEnum("repeat_mode", RepeatMode.OFF)
   val shuffleEnabled = preferenceStore.getBoolean("shuffle_enabled", false)
 
+  val playbackNotificationMode = preferenceStore.getEnum("playback_notification_mode", PlaybackNotificationMode.All)
+
+  // The media notification's buttons beside its playback controls, one pair per kind of media.
+  val musicNotificationButtons =
+    preferenceStore.getNotificationButtonSlots("music", NotificationButton.RepeatShuffle, NotificationButton.Close)
+  val videoNotificationButtons =
+    preferenceStore.getNotificationButtonSlots("video", NotificationButton.None, NotificationButton.Close)
+  val audiobookNotificationButtons =
+    preferenceStore.getNotificationButtonSlots("audiobook", NotificationButton.None, NotificationButton.Close)
+  val notificationSeekSeconds = preferenceStore.getInt("notification_seek_seconds", DEFAULT_NOTIFICATION_SEEK_SECONDS)
+
+  fun notificationButtons(profile: NotificationButtonProfile): NotificationButtonSlots =
+    when (profile) {
+      NotificationButtonProfile.Music -> musicNotificationButtons
+      NotificationButtonProfile.Video -> videoNotificationButtons
+      NotificationButtonProfile.Audiobook -> audiobookNotificationButtons
+    }
+
   // New: autoplay next video when current file ends
   val autoplayNextVideo = preferenceStore.getBoolean("autoplay_next_video", true)
   val autoplayNextAudio = preferenceStore.getBoolean("autoplay_next_audio", true)

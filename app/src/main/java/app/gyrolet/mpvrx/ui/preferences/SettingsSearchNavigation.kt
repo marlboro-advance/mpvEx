@@ -136,6 +136,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_player_autoplay_after_screen_unlock_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_video_background_playback_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_video_background_on_back_title, itemIndex = 1),
+        SettingsSearchListAnchor(titleRes = R.string.pref_playback_notification_title, itemIndex = 1),
         SettingsSearchListAnchor(titleRes = R.string.pref_tv_seek_duration_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.show_splash_ovals_on_double_tap_to_seek, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.show_time_on_double_tap_to_seek, itemIndex = 3),
@@ -182,6 +183,13 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
       listOf(
         SettingsSearchListAnchor(titleRes = R.string.pref_video_swipe_right, itemIndex = 0),
         SettingsSearchListAnchor(titleRes = R.string.pref_video_swipe_left, itemIndex = 1),
+      ),
+    PlaybackNotificationPreferencesScreen to
+      listOf(
+        SettingsSearchListAnchor(titleRes = R.string.pref_notification_visibility_title, itemIndex = 0),
+        SettingsSearchListAnchor(titleRes = R.string.pref_notification_buttons_left, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_notification_buttons_right, itemIndex = 4),
+        SettingsSearchListAnchor(titleRes = R.string.pref_notification_buttons_seek_step, itemIndex = 5),
       ),
     DecoderPreferencesScreen to
       listOf(

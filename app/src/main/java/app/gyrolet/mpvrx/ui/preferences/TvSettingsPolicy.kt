@@ -23,6 +23,8 @@ internal object TvSettingsPolicy {
       R.string.pref_pip_on_back_title,
       // Back always closes a video on TV.
       R.string.pref_video_background_on_back_title,
+      // A TV has no notification shade.
+      R.string.pref_playback_notification_title,
       R.string.pref_auto_pip_title,
       R.string.pref_player_autoplay_after_screen_unlock_title,
       R.string.pref_player_external_display_projection_title,
@@ -67,6 +69,7 @@ internal object TvSettingsPolicy {
   fun supportsScreen(screen: Screen): Boolean =
     screen != GesturePreferencesScreen &&
       screen != VideoSwipePreferencesScreen &&
+      screen != PlaybackNotificationPreferencesScreen &&
       screen != AppIconPreferencesScreen &&
       screen != CustomButtonScreen &&
       screen !is ControlLayoutEditorScreen

@@ -1309,6 +1309,73 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_playback_notification_title,
+          summaryRes = R.string.pref_playback_notification_summary,
+          keywords =
+            listOf(
+              "notification",
+              "media controls",
+              "lock screen",
+              "hide",
+              "buttons",
+              "rewind",
+              "forward",
+              "speed",
+              "favorite",
+              "chapter",
+              "custom",
+              "close",
+            ),
+          category = "Player",
+          screen = PlayerPreferencesScreen,
+        ),
+      )
+      addSearchEntries(
+        category = "Player",
+        screen = PlaybackNotificationPreferencesScreen,
+        anchorItemIndex = 0,
+        SearchEntrySpec(
+          R.string.pref_notification_visibility_title,
+          listOf(
+            "notification",
+            "hide notification",
+            "no notification",
+            "turn off notification",
+            "media controls",
+            "audio",
+            "video",
+          ),
+        ),
+      )
+      addSearchEntries(
+        category = "Player",
+        screen = PlaybackNotificationPreferencesScreen,
+        anchorItemIndex = 3,
+        SearchEntrySpec(
+          R.string.pref_notification_buttons_left,
+          listOf("notification", "button", "left", "media controls"),
+        ),
+      )
+      addSearchEntries(
+        category = "Player",
+        screen = PlaybackNotificationPreferencesScreen,
+        anchorItemIndex = 4,
+        SearchEntrySpec(
+          R.string.pref_notification_buttons_right,
+          listOf("notification", "button", "right", "media controls"),
+        ),
+      )
+      addSearchEntries(
+        category = "Player",
+        screen = PlaybackNotificationPreferencesScreen,
+        anchorItemIndex = 5,
+        SearchEntrySpec(
+          R.string.pref_notification_buttons_seek_step,
+          listOf("notification", "rewind", "forward", "seek", "skip", "seconds"),
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_audio_channels,
           keywords = listOf("channels", "audio", "stereo", "surround", "output", "sound"),
           category = "Audio",
