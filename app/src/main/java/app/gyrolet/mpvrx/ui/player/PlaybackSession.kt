@@ -155,6 +155,10 @@ object PlaybackSession : MPVLib.EventObserver {
   // Increase side/mid ratio without adding peak gain: each row's absolute weights sum to 1.
   private const val SPATIAL_AUDIO_FILTER =
     "@mpvrx-spatial:lavfi=[pan=stereo|c0=0.85*c0-0.15*c1|c1=0.85*c1-0.15*c0]"
+  private const val SKIP_SILENCE_LABEL = "mpvrx-skipsilence"
+
+  // mpvlib's skipsilence filter shortens silence the way ExoPlayer's skip silence does.
+  private const val SKIP_SILENCE_FILTER = "@mpvrx-skipsilence:skipsilence"
   private var spatialAudioObserverStarted = false
   private var appliedSpatialFilter: String? = null
   private var selectedAutoEqProfile: AutoEqProfile? = null
@@ -2854,6 +2858,30 @@ object PlaybackSession : MPVLib.EventObserver {
           }
         }
     }
+    nativeEvents.launch {
+      audioPreferences.skipSilence.changes().collect {
+        nativeLock.withLock { applySkipSilenceLocked() }
+      }
+    }
+  }
+
+  /** Keeps mpvlib's skipsilence filter first in the chain while skip silence is on. */
+  private fun applySkipSilenceLocked() {
+    if (!nativeCoreReady || MpvConfigOverridePolicy.isOwnedByMpvConf("af")) return
+    runCatching {
+      // Encoded passthrough must reach the receiver unchanged.
+      val desired =
+        audioPreferences.skipSilence.get() &&
+          MPVLib.getPropertyString("audio-params/format")?.startsWith("spdif") != true &&
+          MPVLib.getPropertyString("audio-out-params/format")?.startsWith("spdif") != true
+      val filters = MPVLib.getPropertyNode("af")?.toObject<List<JsonObject>>(Json).orEmpty()
+      val present = filters.any { (it["label"] as? JsonPrimitive)?.content == SKIP_SILENCE_LABEL }
+      if (present && !desired) MPVLib.command("af", "remove", "@$SKIP_SILENCE_LABEL")
+      // First in the chain, so the filters after it do not change what counts as silence.
+      if (!present && desired) MPVLib.command("af", "pre", SKIP_SILENCE_FILTER)
+    }.onFailure { error ->
+      Log.w(TAG, "Unable to update skip silence", error)
+    }
   }
 
   private fun shouldApplySpatialAudioLocked(): Boolean {
@@ -2883,6 +2911,8 @@ object PlaybackSession : MPVLib.EventObserver {
 
   private fun applySpatialAudioLocked() {
     if (!nativeCoreReady || MpvConfigOverridePolicy.isOwnedByMpvConf("af")) return
+    // Track changes and channel settings can replace or rebuild the filter chain.
+    applySkipSilenceLocked()
     var changed = false
     runCatching {
       val desired = desiredSpatialFilterLocked()

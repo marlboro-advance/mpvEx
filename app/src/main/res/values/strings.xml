@@ -403,6 +403,8 @@
   <string name="pref_audio_volume_normalization_summary">Automatically adjust audio volume to maintain consistent loudness levels</string>
   <string name="pref_audio_spatial_title">Spatial audio</string>
   <string name="pref_audio_spatial_summary">Widens stereo tracks for a more immersive feel</string>
+  <string name="pref_audio_skip_silence_title">Skip silence</string>
+  <string name="pref_audio_skip_silence_summary">Shortens silent stretches, such as pauses in podcasts and audiobooks</string>
   <string name="pref_audio_drc_title">Dynamic range compression (DRC)</string>
   <string name="pref_audio_drc_summary">Compress audio dynamic range to boost quiet dialogue and tame loud sounds</string>
   <string name="pref_audio_effects">Audio processing</string>

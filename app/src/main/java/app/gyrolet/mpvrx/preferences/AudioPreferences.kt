@@ -26,6 +26,7 @@ class AudioPreferences(
   val ignoreAudioFocus = preferenceStore.getBoolean("ignore_audio_focus", false)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
   val spatialAudio = preferenceStore.getBoolean("audio_spatial_audio", false)
+  val skipSilence = preferenceStore.getBoolean("audio_skip_silence", false)
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
   val audioOutput = preferenceStore.getEnum("audio_output", AudioOutput.Auto)
   val audioPassthrough = preferenceStore.getEnum("audio_passthrough", AudioPassthrough.Off)

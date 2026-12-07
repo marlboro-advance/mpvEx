@@ -646,6 +646,22 @@ object AudioPreferencesScreen : ScrollableSettingsScreen {
               )
 
               PreferenceDivider()
+              val skipSilence by preferences.skipSilence.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_skip_silence_title),
+                value = skipSilence,
+                enabled = "af" !in configOwnedOptions,
+                onValueChange = { preferences.skipSilence.set(it) },
+                title = { Text(stringResource(R.string.pref_audio_skip_silence_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_audio_skip_silence_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val drcEnabled by preferences.drcEnabled.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_drc_title),
