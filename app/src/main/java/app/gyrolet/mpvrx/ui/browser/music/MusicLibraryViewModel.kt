@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MusicLibraryViewModel :
@@ -343,6 +344,23 @@ class MusicLibraryViewModel :
   fun scanLibrary(context: Context? = null) {
     viewModelScope.launch {
       refreshLibrary(context ?: this@MusicLibraryViewModel.context)
+    }
+  }
+
+  internal suspend fun saveSongMetadata(
+    song: MusicSong,
+    match: SongMetadataMatch,
+  ) {
+    refreshMutex.withLock {
+      val songs = allSongsState.value
+      val current =
+        songs.firstOrNull { it.uri == song.uri && it.size == song.size && it.dateModified == song.dateModified }
+          ?: throw IOException("The selected song changed")
+      val filled = match.fillMissing(current)
+      if (filled == current) throw IOException("The selected song has no remaining fields to fill")
+      withContext(Dispatchers.IO) { SongMetadataAutofill.save(context, filled) }
+      allSongsState.value = songs.map { if (it.uri == current.uri) filled else it }
+      applyFilters()
     }
   }
 

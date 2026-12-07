@@ -21,9 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,10 +68,7 @@ import kotlin.math.abs
 private const val TAG = "AudioInfoAnalysis"
 
 @Composable
-internal fun AudioInfoAnalysis(
-  input: AudioAnalysisInput,
-  modifier: Modifier = Modifier,
-) {
+internal fun AudioInfoAnalysis(input: AudioAnalysisInput) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var result by remember { mutableStateOf<AudioFileAnalysis?>(null) }
@@ -133,106 +128,105 @@ internal fun AudioInfoAnalysis(
       }
     }
 
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Surface(shape = AppShapeScale.largeIncreased, color = playerSheetSelectionColor(false)) {
-      Column(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Text(stringResource(R.string.audio_info_scan_title), style = MaterialTheme.typography.titleMedium)
-        Text(
-          stringResource(R.string.audio_info_scan_description),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (analysisJob != null) {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            Text(
-              text =
-                stringResource(
-                  if (comparing) R.string.audio_info_compare_loading else R.string.audio_info_scanning,
-                ),
-              modifier = Modifier.weight(1f),
-              style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = { analysisJob?.cancel() }) {
-              Text(stringResource(R.string.generic_cancel))
-            }
-          }
-        } else {
-          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
-              onClick = { scan() },
-              modifier = Modifier.tvFocusHighlight(AppShapeScale.large),
-              shape = AppShapeScale.large,
-            ) {
-              val label = if (result == null) R.string.audio_info_scan else R.string.audio_info_rescan
-              Text(stringResource(label))
-            }
-            if (result != null) {
-              TextButton(
-                onClick = { comparePicker.launch(arrayOf("audio/*", "application/ogg")) },
-                modifier = Modifier.tvFocusHighlight(AppShapeScale.large),
-              ) {
-                Text(stringResource(R.string.audio_info_compare))
-              }
-            }
-          }
-        }
-        if (errorMessage != 0) {
+  Column(Modifier.fillMaxWidth()) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(stringResource(R.string.audio_info_scan_title), style = MaterialTheme.typography.titleMedium)
+      Text(
+        stringResource(R.string.audio_info_scan_description),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      if (analysisJob != null) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
           Text(
-            stringResource(errorMessage),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
+            text = stringResource(if (comparing) R.string.audio_info_compare_loading else R.string.audio_info_scanning),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
           )
+          TextButton(onClick = { analysisJob?.cancel() }) {
+            Text(stringResource(R.string.generic_cancel))
+          }
         }
+      } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FilledTonalButton(
+            onClick = { scan() },
+            modifier = Modifier.tvFocusHighlight(AppShapeScale.large),
+            shape = AppShapeScale.large,
+          ) {
+            val label = if (result == null) R.string.audio_info_scan else R.string.audio_info_rescan
+            Text(stringResource(label))
+          }
+          if (result != null) {
+            TextButton(
+              onClick = { comparePicker.launch(arrayOf("audio/*", "application/ogg")) },
+              modifier = Modifier.tvFocusHighlight(AppShapeScale.large),
+            ) {
+              Text(stringResource(R.string.audio_info_compare))
+            }
+          }
+        }
+      }
+      if (errorMessage != 0) {
+        Text(
+          stringResource(errorMessage),
+          color = MaterialTheme.colorScheme.error,
+          style = MaterialTheme.typography.bodySmall,
+        )
       }
     }
     val analyzed = result
     if (analyzed != null) {
+      AudioInfoDivider()
       AudioScanFacts(analyzed)
+      AudioInfoDivider()
       AudioSpectrogramCard(analyzed)
-      comparison?.let { AudioComparisonCard(analyzed, it) }
+      comparison?.let {
+        AudioInfoDivider()
+        AudioComparisonCard(analyzed, it)
+      }
     }
     if (input.checkHighResolution) {
-      Surface(shape = AppShapeScale.largeIncreased, color = playerSheetSelectionColor(false)) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text(stringResource(R.string.audio_info_hires_check), style = MaterialTheme.typography.titleMedium)
+      AudioInfoDivider()
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(stringResource(R.string.audio_info_hires_check), style = MaterialTheme.typography.titleMedium)
+        Text(
+          stringResource(R.string.audio_info_hires_description),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (analyzed != null && showHighResolution) {
+          val energy = analyzed.highFrequencyDb
           Text(
-            stringResource(R.string.audio_info_hires_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text =
+              when {
+                energy == null -> stringResource(R.string.audio_info_hires_unavailable)
+                !energy.isFinite() -> stringResource(R.string.audio_info_hires_none)
+                else -> stringResource(R.string.audio_info_hires_energy, context.audioInfoNumber(energy, 1))
+              },
+            style = MaterialTheme.typography.bodyMedium,
           )
-          if (analyzed != null && showHighResolution) {
-            val energy = analyzed.highFrequencyDb
-            Text(
-              text =
-                when {
-                  energy == null -> stringResource(R.string.audio_info_hires_unavailable)
-                  !energy.isFinite() -> stringResource(R.string.audio_info_hires_none)
-                  else -> stringResource(R.string.audio_info_hires_energy, context.audioInfoNumber(energy, 1))
-                },
-              style = MaterialTheme.typography.bodyMedium,
-            )
-          }
-          Button(
-            onClick = {
-              showHighResolution = true
-              if (analyzed == null) scan()
-            },
-            enabled = analysisJob == null,
-            modifier = Modifier.tvFocusHighlight(AppShapeScale.large, enabled = analysisJob == null),
-            shape = AppShapeScale.large,
-          ) {
-            Text(stringResource(R.string.audio_info_hires_run))
-          }
+        }
+        Button(
+          onClick = {
+            showHighResolution = true
+            if (analyzed == null) scan()
+          },
+          enabled = analysisJob == null,
+          modifier = Modifier.tvFocusHighlight(AppShapeScale.large, enabled = analysisJob == null),
+          shape = AppShapeScale.large,
+        ) {
+          Text(stringResource(R.string.audio_info_hires_run))
         }
       }
     }
@@ -304,46 +298,44 @@ private fun AudioSpectrogramCard(result: AudioFileAnalysis) {
         }
       }
     }
-  Surface(shape = AppShapeScale.largeIncreased, color = playerSheetSelectionColor(false)) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Text(stringResource(R.string.audio_info_spectrogram), style = MaterialTheme.typography.titleMedium)
-      if (result.spectrogram.size > 1) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          result.spectrogram.indices.forEach { index ->
-            FilterChip(
-              selected = channel == index,
-              onClick = { channel = index },
-              label = { Text(stringResource(R.string.audio_info_channel_index, index + 1)) },
-            )
-          }
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(stringResource(R.string.audio_info_spectrogram), style = MaterialTheme.typography.titleMedium)
+    if (result.spectrogram.size > 1) {
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        result.spectrogram.indices.forEach { index ->
+          FilterChip(
+            selected = channel == index,
+            onClick = { channel = index },
+            label = { Text(stringResource(R.string.audio_info_channel_index, index + 1)) },
+          )
         }
       }
-      Text(
-        text = context.audioInfoKhz(result.format.sampleRate / 2.0),
-        color = colors.onSurfaceVariant,
-        style = MaterialTheme.typography.labelSmall,
-      )
-      Image(
-        bitmap = image,
-        contentDescription = stringResource(R.string.audio_info_spectrogram),
-        modifier = Modifier.fillMaxWidth().height(146.dp),
-        contentScale = ContentScale.FillBounds,
-      )
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(stringResource(R.string.audio_info_zero_hz), style = MaterialTheme.typography.labelSmall)
-        Text(DateUtils.formatElapsedTime(result.durationSeconds.toLong()), style = MaterialTheme.typography.labelSmall)
-      }
-      TextButton(
-        onClick = { savePicture.launch("mpvRx-spectrogram.png") },
-        enabled = !saving,
-        modifier = Modifier.tvFocusHighlight(AppShapeScale.large, enabled = !saving),
-      ) {
-        Icon(Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-        Text(stringResource(R.string.audio_info_save_spectrogram))
-      }
+    }
+    Text(
+      text = context.audioInfoKhz(result.format.sampleRate / 2.0),
+      color = colors.onSurfaceVariant,
+      style = MaterialTheme.typography.labelSmall,
+    )
+    Image(
+      bitmap = image,
+      contentDescription = stringResource(R.string.audio_info_spectrogram),
+      modifier = Modifier.fillMaxWidth().height(146.dp),
+      contentScale = ContentScale.FillBounds,
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      Text(stringResource(R.string.audio_info_zero_hz), style = MaterialTheme.typography.labelSmall)
+      Text(DateUtils.formatElapsedTime(result.durationSeconds.toLong()), style = MaterialTheme.typography.labelSmall)
+    }
+    TextButton(
+      onClick = { savePicture.launch("mpvRx-spectrogram.png") },
+      enabled = !saving,
+      modifier = Modifier.tvFocusHighlight(AppShapeScale.large, enabled = !saving),
+    ) {
+      Icon(Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+      Text(stringResource(R.string.audio_info_save_spectrogram))
     }
   }
 }
@@ -354,51 +346,49 @@ private fun AudioComparisonCard(
   other: AudioFileAnalysis,
 ) {
   val context = LocalContext.current
-  Surface(shape = AppShapeScale.largeIncreased, color = playerSheetSelectionColor(false)) {
-    Column(Modifier.fillMaxWidth()) {
-      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.audio_info_compare_title), style = MaterialTheme.typography.titleMedium)
-        Text(
-          stringResource(R.string.audio_info_compare_description),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      HorizontalDivider()
-      AudioInfoRows(
-        listOf(
-          AudioInfoFact(
-            R.string.media_info_stat_sample_rate,
-            context.formatComparison(
-              context.audioInfoKhz(first.format.sampleRate.toDouble()),
-              context.audioInfoKhz(other.format.sampleRate.toDouble()),
-            ),
-          ),
-          AudioInfoFact(
-            R.string.media_info_stat_channels,
-            context.formatComparison(
-              context.audioInfoNumber(first.format.channelCount),
-              context.audioInfoNumber(other.format.channelCount),
-            ),
-          ),
-          AudioInfoFact(
-            R.string.ui_duration,
-            context.formatComparison(
-              DateUtils.formatElapsedTime(first.durationSeconds.toLong()),
-              DateUtils.formatElapsedTime(other.durationSeconds.toLong()),
-            ),
-          ),
-          AudioInfoFact(
-            R.string.audio_info_sample_peak,
-            context.formatComparison(context.formatDbfs(first.peakDb), context.formatDbfs(other.peakDb)),
-          ),
-          AudioInfoFact(
-            R.string.audio_info_rms,
-            context.formatComparison(context.formatDbfs(first.rmsDb), context.formatDbfs(other.rmsDb)),
-          ),
-        ),
+  Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(stringResource(R.string.audio_info_compare_title), style = MaterialTheme.typography.titleMedium)
+      Text(
+        stringResource(R.string.audio_info_compare_description),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+    AudioInfoDivider()
+    AudioInfoRows(
+      listOf(
+        AudioInfoFact(
+          R.string.media_info_stat_sample_rate,
+          context.formatComparison(
+            context.audioInfoKhz(first.format.sampleRate.toDouble()),
+            context.audioInfoKhz(other.format.sampleRate.toDouble()),
+          ),
+        ),
+        AudioInfoFact(
+          R.string.media_info_stat_channels,
+          context.formatComparison(
+            context.audioInfoNumber(first.format.channelCount),
+            context.audioInfoNumber(other.format.channelCount),
+          ),
+        ),
+        AudioInfoFact(
+          R.string.ui_duration,
+          context.formatComparison(
+            DateUtils.formatElapsedTime(first.durationSeconds.toLong()),
+            DateUtils.formatElapsedTime(other.durationSeconds.toLong()),
+          ),
+        ),
+        AudioInfoFact(
+          R.string.audio_info_sample_peak,
+          context.formatComparison(context.formatDbfs(first.peakDb), context.formatDbfs(other.peakDb)),
+        ),
+        AudioInfoFact(
+          R.string.audio_info_rms,
+          context.formatComparison(context.formatDbfs(first.rmsDb), context.formatDbfs(other.rmsDb)),
+        ),
+      ),
+    )
   }
 }
 

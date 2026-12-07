@@ -12,6 +12,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.ln
+
+internal const val EQ_TARGET_REFERENCE_HZ = 1_000.0
 
 internal data class AutoEqEntry(
   val name: String,
@@ -71,6 +74,18 @@ internal data class EqTargetPoint(
   val frequency: Double,
   val response: Double,
 )
+
+internal fun List<EqTargetPoint>.eqTargetResponseAt(frequency: Double): Double? {
+  if (!frequency.isFinite() || frequency <= 0) return null
+  val index = binarySearchBy(frequency) { it.frequency }
+  if (index >= 0) return this[index].response
+  val next = -index - 1
+  if (next == 0 || next == size) return null
+  val left = this[next - 1]
+  val right = this[next]
+  val fraction = ln(frequency / left.frequency) / ln(right.frequency / left.frequency)
+  return left.response + (right.response - left.response) * fraction
+}
 
 internal object AutoEq {
   const val FILTER_LABEL = "mpvrx-autoeq"
@@ -217,7 +232,8 @@ internal object AutoEq {
               }
             }.toList()
         require(points.size >= 2 && points.zipWithNext().all { (left, right) -> left.frequency < right.frequency })
-        points
+        val reference = requireNotNull(points.eqTargetResponseAt(EQ_TARGET_REFERENCE_HZ)) { "Missing 1 kHz reference" }
+        points.map { it.copy(response = it.response - reference) }
       }
     }
 }

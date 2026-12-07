@@ -1255,6 +1255,58 @@ class PlayerViewModel(
     }
   }
 
+  internal suspend fun resolveMusicBestPart(
+    generation: Long,
+    durationMs: Long,
+  ): MusicBestPart? {
+    val session = PlaybackSession.state.value
+    if (!canJumpToBestPart(session, generation)) return null
+    val item = session.currentItem ?: return null
+    val videoId =
+      if (app.gyrolet.mpvrx.BuildConfig.ENABLE_YTDLP && HttpUtils.isYouTubeUrl(item.originalUri)) {
+        HttpUtils.extractYouTubeVideoId(Uri.parse(item.originalUri))
+      } else {
+        null
+      }
+    val replayStart =
+      videoId?.let {
+        app.gyrolet.mpvrx.data.lyrics.providers
+          .fetchYouTubeReplayPeak(it, durationMs)
+      }
+    if (!canJumpToBestPart(PlaybackSession.state.value, generation)) return null
+    val lyrics = lyricsUiState.value.takeIf { lyricsStateGeneration == generation }
+    val timed =
+      lyrics
+        ?.lyrics
+        ?.takeUnless { it.timing() == app.gyrolet.mpvrx.domain.lyrics.LyricsTiming.PLAIN }
+        ?.synced
+        .orEmpty()
+    return chooseMusicBestPart(durationMs, timed, lyrics?.syncOffsetMs ?: 0, replayStart)
+  }
+
+  internal fun jumpToBestPart(
+    generation: Long,
+    bestPart: MusicBestPart,
+  ): Boolean {
+    if (!canJumpToBestPart(PlaybackSession.state.value, generation) ||
+      PlaybackSession.propBoolean["seekable"].value != true
+    ) {
+      return false
+    }
+    seekAudioTo(bestPart.timeMs / 1_000f)
+    return true
+  }
+
+  private fun canJumpToBestPart(
+    session: PlaybackSessionState,
+    generation: Long,
+  ): Boolean =
+    session.generation == generation &&
+      (session.phase == PlaybackPhase.READY || session.phase == PlaybackPhase.BACKGROUND) &&
+      session.currentItem?.let { it.audiobook == null } == true &&
+      !isLiveMedia.value &&
+      (_abLoopState.value.a == null || _abLoopState.value.b == null)
+
   // Audio player UI state
   val albumArtBounds = MutableStateFlow<android.graphics.Rect?>(null)
 

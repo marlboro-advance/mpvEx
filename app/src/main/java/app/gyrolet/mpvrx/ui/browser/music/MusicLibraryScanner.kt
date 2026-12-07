@@ -243,7 +243,7 @@ object MusicLibraryScanner {
 
       if (pendingFileTags.isNotEmpty()) {
         currentCoroutineContext().ensureActive()
-        onSongsIndexed?.invoke(songs.toList())
+        onSongsIndexed?.invoke(SongMetadataAutofill.applySaved(context, songs.toList()))
         var probedSinceSave = 0
         for (pending in pendingFileTags) {
           currentCoroutineContext().ensureActive()
@@ -303,7 +303,7 @@ object MusicLibraryScanner {
         saveFileTagCache(context)
       }
 
-      songs
+      SongMetadataAutofill.applySaved(context, songs)
     }
 
   private fun ensureFileTagCacheLoaded(context: Context) {

@@ -1,12 +1,10 @@
 package app.gyrolet.mpvrx.ui.player.controls.components.sheets
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,9 +18,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,10 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,12 +46,10 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.components.AppPickerSheet
 import app.gyrolet.mpvrx.presentation.components.AppTextField
 import app.gyrolet.mpvrx.ui.components.IconSwitch
-import app.gyrolet.mpvrx.ui.components.themedSegmentedButtonColors
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.AutoEq
 import app.gyrolet.mpvrx.ui.player.AutoEqEntry
-import app.gyrolet.mpvrx.ui.player.EqTargetPoint
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +59,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
-import kotlin.math.log10
 
 @Composable
 internal fun AutoEqControls(
@@ -165,7 +154,6 @@ internal fun AutoEqControls(
     color = MaterialTheme.colorScheme.outlineVariant,
     modifier = Modifier.padding(top = 20.dp, bottom = 12.dp),
   )
-  Text(stringResource(R.string.autoeq_reference_target), style = MaterialTheme.typography.titleMedium)
   HarmanTargetReference()
 }
 
@@ -294,66 +282,5 @@ internal fun AutoEqHeadphonePickerSheet(onDismissRequest: () -> Unit) {
         )
       }
     }
-  }
-}
-
-@Composable
-private fun HarmanTargetReference() {
-  val context = LocalContext.current
-  val preferences = koinInject<AudioPreferences>()
-  val inEar by preferences.eqTargetInEar.collectAsState()
-  val points by produceState(emptyList<EqTargetPoint>(), inEar) {
-    value =
-      try {
-        AutoEq.target(context, inEar)
-      } catch (cancellation: CancellationException) {
-        throw cancellation
-      } catch (_: Exception) {
-        emptyList()
-      }
-  }
-  SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-    listOf(false, true).forEachIndexed { index, targetInEar ->
-      SegmentedButton(
-        selected = inEar == targetInEar,
-        onClick = { preferences.eqTargetInEar.set(targetInEar) },
-        shape = SegmentedButtonDefaults.itemShape(index, 2),
-        colors = themedSegmentedButtonColors(),
-      ) {
-        Text(stringResource(if (targetInEar) R.string.autoeq_harman_in_ear else R.string.autoeq_harman_over_ear))
-      }
-    }
-  }
-  val label = stringResource(if (inEar) R.string.autoeq_harman_in_ear else R.string.autoeq_harman_over_ear)
-  val lineColor = MaterialTheme.colorScheme.primary
-  val gridColor = MaterialTheme.colorScheme.outlineVariant
-  Canvas(
-    Modifier
-      .fillMaxWidth()
-      .height(160.dp)
-      .padding(vertical = 16.dp)
-      .semantics { contentDescription = label },
-  ) {
-    if (points.size < 2) return@Canvas
-    val low = minOf(0.0, points.minOf { it.response })
-    val high = maxOf(1.0, points.maxOf { it.response })
-
-    fun x(frequency: Double) = ((log10(frequency.coerceIn(20.0, 20000.0)) - log10(20.0)) / 3.0 * size.width).toFloat()
-
-    fun y(response: Double) = ((high - response) / (high - low) * size.height).toFloat()
-    drawLine(gridColor, Offset(0f, y(0.0)), Offset(size.width, y(0.0)))
-    val path = Path()
-    points.filter { it.frequency in 20.0..20000.0 }.forEachIndexed { index, point ->
-      if (index == 0) {
-        path.moveTo(x(point.frequency), y(point.response))
-      } else {
-        path.lineTo(x(point.frequency), y(point.response))
-      }
-    }
-    drawPath(path, lineColor, style = Stroke(width = 2.dp.toPx()))
-  }
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-    Text("20 Hz", style = MaterialTheme.typography.labelSmall)
-    Text("20 kHz", style = MaterialTheme.typography.labelSmall)
   }
 }

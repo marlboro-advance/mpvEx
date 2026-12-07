@@ -264,6 +264,7 @@ fun MusicLibraryContent(
   var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
   var selectedSongForOptions by remember { mutableStateOf<MusicSong?>(null) }
+  var selectedSongForMetadata by remember { mutableStateOf<MusicSong?>(null) }
   var selectedAlbumForOptions by remember { mutableStateOf<MusicAlbum?>(null) }
   var selectedArtistForOptions by remember { mutableStateOf<MusicArtist?>(null) }
   var selectedPlaylistForOptions by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -997,6 +998,17 @@ fun MusicLibraryContent(
                     MediaUtils.shareVideos(context, listOf(target.toVideo()))
                   },
               )
+              if (song.hasMissingMetadata()) {
+                ListItem(
+                  content = { Text(stringResource(R.string.music_metadata_autofill)) },
+                  leadingContent = { Icon(Icons.RoundedFilled.AutoFixHigh, contentDescription = null) },
+                  modifier =
+                    Modifier.clickable {
+                      selectedSongForOptions = null
+                      selectedSongForMetadata = song
+                    },
+                )
+              }
               ListItem(
                 content = { Text("Delete Song", color = MaterialTheme.colorScheme.error) },
                 leadingContent = {
@@ -1011,6 +1023,14 @@ fun MusicLibraryContent(
               )
             }
           }
+        }
+
+        selectedSongForMetadata?.let { song ->
+          SongMetadataAutofillSheet(
+            song = song,
+            onDismissRequest = { selectedSongForMetadata = null },
+            onApply = { musicViewModel.saveSongMetadata(song, it) },
+          )
         }
 
         // Single Song Delete Confirmation Dialog

@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -178,6 +179,7 @@ import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.gyrolet.mpvrx.ui.liquidglass.outsideShadow
 import app.gyrolet.mpvrx.ui.player.AudioQuality
+import app.gyrolet.mpvrx.ui.player.BEST_PART_MIN_DURATION_MS
 import app.gyrolet.mpvrx.ui.player.DeclaredPlaybackMediaKind
 import app.gyrolet.mpvrx.ui.player.EmbeddedMotionArtwork
 import app.gyrolet.mpvrx.ui.player.InAppMusicSheetState
@@ -191,6 +193,7 @@ import app.gyrolet.mpvrx.ui.player.PlayerViewModel
 import app.gyrolet.mpvrx.ui.player.RepeatMode
 import app.gyrolet.mpvrx.ui.player.Sheets
 import app.gyrolet.mpvrx.ui.player.controls.components.AbLoopIcon
+import app.gyrolet.mpvrx.ui.player.controls.components.BestPartButton
 import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.MiniAudioVisualizer
 import app.gyrolet.mpvrx.ui.player.controls.components.SeekbarWithTimers
@@ -1880,6 +1883,17 @@ fun AudioPlayerControls(
         } else {
           48.dp
         }
+      val musicSeekable by PlaybackSession.propBoolean["seekable"].collectAsStateWithLifecycle()
+      val isLiveMedia by viewModel.isLiveMedia.collectAsStateWithLifecycle()
+      val bestPartDurationMs = if (currentDurSec.isFinite()) (currentDurSec * 1_000.0).toLong() else 0L
+      val showBestPart =
+        audioFormatInfo != null && currentItem != null && !isAudiobook && !isLiveMedia &&
+          musicSeekable == true && bestPartDurationMs >= BEST_PART_MIN_DURATION_MS &&
+          (playbackState.phase == PlaybackPhase.READY || playbackState.phase == PlaybackPhase.BACKGROUND) &&
+          (abLoopA == null || abLoopB == null)
+      val bestPartAction = @Composable {
+        BestPartButton(viewModel, playbackState.generation, bestPartDurationMs)
+      }
       val headerBar = @Composable {
         Box(modifier = Modifier.fillMaxWidth()) {
           ReactiveIconButton(
@@ -1924,59 +1938,58 @@ fun AudioPlayerControls(
             } else {
               MaterialTheme.colorScheme.onSurfaceVariant
             }
-          if (isCompactLandscape && audioFormatInfo != null && audioFormatInfo.codecBadge.asset != null) {
-            Row(
-              modifier =
-                Modifier
-                  .align(Alignment.Center)
-                  .padding(horizontal = audioHeaderSize + 4.dp)
-                  .clickable { onOpenSheet(Sheets.AudioProperties) },
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-              FormatBadge(
-                badge = audioFormatInfo.codecBadge,
-                logoHeight = 14.dp,
-                foreground = headerTextColor,
-                darkBackground =
-                  if (showImmersiveArtwork) {
-                    immersiveHeaderContentColor.luminance() >= 0.45f
+          Column(
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = audioHeaderSize + 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            if (isCompactLandscape && !isShortLandscape && showBestPart) bestPartAction()
+            if (isCompactLandscape && audioFormatInfo != null && audioFormatInfo.codecBadge.asset != null) {
+              Row(
+                modifier = Modifier.clickable { onOpenSheet(Sheets.AudioProperties) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                FormatBadge(
+                  badge = audioFormatInfo.codecBadge,
+                  logoHeight = 14.dp,
+                  foreground = headerTextColor,
+                  darkBackground =
+                    if (showImmersiveArtwork) {
+                      immersiveHeaderContentColor.luminance() >= 0.45f
+                    } else {
+                      MaterialTheme.colorScheme.surface.luminance() < 0.45f
+                    },
+                )
+                if (audioFormatInfo.quality != AudioQuality.Unknown) {
+                  Text(
+                    text = "· $qualityLabel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = headerTextColor,
+                    letterSpacing = 1.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            } else {
+              Text(
+                text =
+                  if (isCompactLandscape && audioFormatInfo != null) {
+                    "${audioFormatInfo.codecLabel} · $qualityLabel"
                   } else {
-                    MaterialTheme.colorScheme.surface.luminance() < 0.45f
+                    stringResource(R.string.ui_now_playing)
+                  },
+                style = MaterialTheme.typography.labelSmall,
+                color = headerTextColor,
+                letterSpacing = 2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier =
+                  Modifier.clickable(enabled = isCompactLandscape && audioFormatInfo != null) {
+                    onOpenSheet(Sheets.AudioProperties)
                   },
               )
-              if (audioFormatInfo.quality != AudioQuality.Unknown) {
-                Text(
-                  text = "· $qualityLabel",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = headerTextColor,
-                  letterSpacing = 1.5.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
             }
-          } else {
-            Text(
-              text =
-                if (isCompactLandscape && audioFormatInfo != null) {
-                  "${audioFormatInfo.codecLabel} · $qualityLabel"
-                } else {
-                  stringResource(R.string.ui_now_playing)
-                },
-              style = MaterialTheme.typography.labelSmall,
-              color = headerTextColor,
-              letterSpacing = 2.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier =
-                Modifier
-                  .align(Alignment.Center)
-                  .padding(horizontal = audioHeaderSize + 4.dp)
-                  .clickable(
-                    enabled = isCompactLandscape && audioFormatInfo != null,
-                  ) { onOpenSheet(Sheets.AudioProperties) },
-            )
           }
 
           Row(
@@ -3033,7 +3046,6 @@ fun AudioPlayerControls(
           }
 
         androidx.compose.runtime.key(audiobook?.book?.id ?: currentItem?.stableId) {
-          val isLiveMedia by viewModel.isLiveMedia.collectAsState()
           SeekbarWithTimers(
             isLive = isLiveMedia,
             position = timelinePosition,
@@ -3057,6 +3069,7 @@ fun AudioPlayerControls(
             loopEnd = abLoopB?.toFloat()?.plus(bookOffset),
             isPortrait = !isCompactLandscape,
             applyHorizontalPadding = false,
+            aboveTimers = bestPartAction.takeIf { showBestPart && !isCompactLandscape },
             centerContent = {
               Box(Modifier.height(28.dp).widthIn(max = 200.dp), contentAlignment = Alignment.Center) {
                 audioFormatInfo?.let { format ->
@@ -3660,7 +3673,9 @@ fun AudioPlayerControls(
           ) {
             // Rows keep their natural, content-independent heights and share the spare height evenly;
             // only the text rows may shrink when the window is too short.
-            Box(Modifier.fillMaxWidth().height(audioHeaderSize), contentAlignment = Alignment.Center) { headerBar() }
+            Box(Modifier.fillMaxWidth().heightIn(min = audioHeaderSize), contentAlignment = Alignment.Center) {
+              headerBar()
+            }
             Box(Modifier.weight(1f, fill = false).fillMaxWidth()) { trackMetadataView() }
             if (!isShortLandscape) {
               Box(

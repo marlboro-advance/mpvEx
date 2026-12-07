@@ -13,6 +13,14 @@ Use the track selector to choose embedded audio streams. Audio delay can correct
 Volume above 100% applies digital gain and may clip. Lower the boost when distortion appears.
 :::
 
+### Harman reference target
+
+In the equalizer's **AutoEq** tab, compare the bundled Harman Over-ear 2018 and
+In-ear 2019 reference curves. Both use the same logarithmic frequency and dB
+axes, with 1 kHz at 0 dB. Tap the curve to read its level at a frequency.
+Switching targets is for reference only; it does not change the downloaded
+headphone preset or the sound.
+
 ## Audio focus
 
 **Audio settings → Ignore audio focus** lets audio and video keep playing alongside
@@ -36,6 +44,21 @@ The Music tab can use local storage, Jellyfin, or Navidrome as its source. Local
 - Favorites and shuffled playback
 
 The dedicated now-playing view combines artwork, metadata, transport controls, and the up-next queue.
+
+### Fill missing song details
+
+Long-press a local song with missing tags and choose **Auto-fill metadata**.
+Check the search title and artist, find matches in Apple Music, and review the
+suggested changes before saving. mpvRx fills missing library details, such as
+artist, album, track number, or year. It does not rewrite the media file or
+replace valid tags.
+
+### Best Part
+
+Tap **Best Part** above the quality badge to jump into a seekable song. It uses
+public replay markers when available for the exact YouTube recording, or looks
+for a repeated chorus in the song's synced lyrics. If neither is available,
+mpvRx jumps to an estimated highlight and labels it as an estimate.
 
 ### Immersive artwork
 

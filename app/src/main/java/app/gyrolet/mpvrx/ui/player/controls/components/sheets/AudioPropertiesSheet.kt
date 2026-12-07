@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,8 +58,8 @@ import app.gyrolet.mpvrx.ui.player.audioInfoKhz
 import app.gyrolet.mpvrx.ui.player.audioInfoNumber
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.readAudioInfoReport
+import app.gyrolet.mpvrx.ui.theme.AppConnectedControlShapeTokens
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
-import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.fontFamilyForText
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
@@ -159,18 +161,27 @@ internal fun AudioPropertiesSheet(
       PlayerSheetAction(Icons.RoundedFilled.Close, stringResource(R.string.ui_close), onDismissRequest)
     },
   ) {
+    val analysisInput = visibleReport?.analysisInput
+    val sectionCount = sections.size + if (analysisInput != null) 1 else 0
+    val cardColor = playerSheetSelectionColor(false)
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
-          .padding(top = MaterialTheme.spacing.smaller, bottom = MaterialTheme.spacing.large),
+          .padding(
+            start = MaterialTheme.spacing.medium,
+            top = MaterialTheme.spacing.smaller,
+            end = MaterialTheme.spacing.medium,
+            bottom = MaterialTheme.spacing.large,
+          ),
+      verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
     ) {
       if (sections.isEmpty()) {
         Surface(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-          shape = AppShapeScale.large,
-          color = playerSheetSelectionColor(false),
+          modifier = Modifier.fillMaxWidth(),
+          shape = rememberConnectedShape(0, 1, ConnectedLayout.Vertical),
+          color = cardColor,
         ) {
           Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -185,17 +196,29 @@ internal fun AudioPropertiesSheet(
           }
         }
       } else {
-        sections.forEach { section ->
-          AudioInfoGroup(
-            section = section,
-            onOpenOutput = onOpenOutput.takeIf { section.title == R.string.pref_audio_output_title },
-          )
+        sections.forEachIndexed { index, section ->
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = rememberConnectedShape(index, sectionCount, ConnectedLayout.Vertical),
+            color = cardColor,
+          ) {
+            AudioInfoGroup(
+              section = section,
+              onOpenOutput = onOpenOutput.takeIf { section.title == R.string.pref_audio_output_title },
+            )
+          }
         }
-        visibleReport?.analysisInput?.let { input ->
+        analysisInput?.let { input ->
           key(playback.generation, selectedTrackId, input.source, input.trackOrdinal) {
-            Column {
-              PlayerSheetSectionHeader(stringResource(R.string.audio_info_analysis))
-              AudioInfoAnalysis(input, Modifier.padding(horizontal = 16.dp))
+            Surface(
+              modifier = Modifier.fillMaxWidth(),
+              shape = rememberConnectedShape(sections.size, sectionCount, ConnectedLayout.Vertical),
+              color = cardColor,
+            ) {
+              Column {
+                PlayerSheetSectionHeader(stringResource(R.string.audio_info_analysis))
+                AudioInfoAnalysis(input)
+              }
             }
           }
         }
@@ -211,37 +234,33 @@ private fun AudioInfoGroup(
 ) {
   Column {
     PlayerSheetSectionHeader(stringResource(section.title))
-    Column(
-      modifier = Modifier.padding(horizontal = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
-    ) {
-      val rowCount = section.facts.size + if (onOpenOutput != null) 1 else 0
-      if (section.facts.isNotEmpty()) {
-        SelectionContainer {
-          AudioInfoRows(section.facts, rowCount = rowCount)
-        }
+    if (section.facts.isNotEmpty()) {
+      AudioInfoDivider()
+      SelectionContainer {
+        AudioInfoRows(section.facts)
       }
-      if (onOpenOutput != null) {
-        val shape = rememberConnectedShape(rowCount - 1, rowCount, ConnectedLayout.Vertical)
-        Surface(
-          onClick = onOpenOutput,
-          modifier = Modifier.fillMaxWidth().tvFocusHighlight(shape),
-          shape = shape,
-          color = playerSheetSelectionColor(false),
+    }
+    if (onOpenOutput != null) {
+      AudioInfoDivider()
+      val shape = rememberConnectedShape(1, 2, ConnectedLayout.Vertical, tokens = AppConnectedControlShapeTokens)
+      Surface(
+        onClick = onOpenOutput,
+        modifier = Modifier.fillMaxWidth().tvFocusHighlight(shape),
+        shape = shape,
+        color = Color.Transparent,
+      ) {
+        Row(
+          modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            AudioOutputGlyph(Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(
-              stringResource(R.string.audio_output_change_device),
-              modifier = Modifier.weight(1f),
-              style = MaterialTheme.typography.bodyMedium,
-            )
-            Icon(Icons.RoundedFilled.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
-          }
+          AudioOutputGlyph(Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+          Text(
+            stringResource(R.string.audio_output_change_device),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          Icon(Icons.RoundedFilled.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
         }
       }
     }
@@ -249,37 +268,37 @@ private fun AudioInfoGroup(
 }
 
 @Composable
-internal fun AudioInfoRows(
-  facts: List<AudioInfoFact>,
-  rowCount: Int = facts.size,
-) {
-  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+internal fun AudioInfoRows(facts: List<AudioInfoFact>) {
+  Column(Modifier.fillMaxWidth()) {
     facts.forEachIndexed { index, fact ->
-      Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = rememberConnectedShape(index, rowCount, ConnectedLayout.Vertical),
-        color = playerSheetSelectionColor(false),
+      if (index > 0) AudioInfoDivider()
+      Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(
-          modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(stringResource(fact.label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-          Text(
-            text = fact.value,
-            modifier = Modifier.weight(1.15f),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-            fontFamily = fontFamilyForText(fact.value),
-            fontWeight = if (fact.emphasized) FontWeight.SemiBold else null,
-            color =
-              if (fact.emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.End,
-          )
-        }
+        Text(stringResource(fact.label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(
+          text = fact.value,
+          modifier = Modifier.weight(1.15f),
+          style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+          fontFamily = fontFamilyForText(fact.value),
+          fontWeight = if (fact.emphasized) FontWeight.SemiBold else null,
+          color =
+            if (fact.emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.End,
+        )
       }
     }
   }
+}
+
+@Composable
+internal fun AudioInfoDivider() {
+  HorizontalDivider(
+    modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+  )
 }
 
 private fun readAndroidOutputFacts(context: Context): List<AudioInfoFact> {
