@@ -405,6 +405,9 @@ class MediaPlayerWidget : AppWidgetProvider() {
           session.phase in setOf(PlaybackPhase.LOADING, PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
         }
       val queue = PlaybackSession.queue.value
+      // The heart shows what the notification's and the player's hearts show.
+      val favorite =
+        item != null && PlaybackFavorites.isFavorite(context, item, MediaPlaybackService.favoritePlaysAsAudio(item))
       val title =
         item?.let {
           PlaybackSession.getPropertyString("media-title")?.takeIf(String::isNotBlank)
@@ -466,11 +469,22 @@ class MediaPlayerWidget : AppWidgetProvider() {
             R.id.media_widget_pill_play,
             context.getString(if (playing) R.string.audiobook_pause else R.string.ui_play),
           )
+          views.setImageViewResource(
+            R.id.media_widget_pill_favorite,
+            if (favorite) R.drawable.media_widget_pill_heart_filled else R.drawable.media_widget_pill_heart,
+          )
+          views.setContentDescription(
+            R.id.media_widget_pill_favorite,
+            context.getString(
+              if (favorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites,
+            ),
+          )
           views.setOnClickPendingIntent(R.id.media_widget_pill_root, open)
 
           val previousAvailable = item != null && PlaybackQueueReducer.peekPrevious(queue) != null
           val nextAvailable = item != null && PlaybackQueueReducer.peekNext(queue) != null
-          val shuffleAvailable = item != null && item.audiobook == null
+          // As the player's shuffle button: only a playlist shuffles.
+          val shuffleAvailable = item != null && item.audiobook == null && queue.isExplicitQueue
           val controls =
             listOf(
               Triple(R.id.media_widget_pill_favorite, item != null, MediaPlaybackService.ACTION_NOTIFICATION_FAVORITE),
@@ -495,9 +509,10 @@ class MediaPlayerWidget : AppWidgetProvider() {
             views.setBoolean(viewId, "setEnabled", available)
             views.setInt(viewId, "setImageAlpha", if (available) 255 else 72)
             views.setInt(viewId, "setBackgroundResource", R.drawable.media_widget_control_background_dark)
-            val tint =
-              if (viewId == R.id.media_widget_pill_shuffle && queue.shuffleEnabled) palette.accent else Color.WHITE
-            views.setInt(viewId, "setColorFilter", tint)
+            val active =
+              (viewId == R.id.media_widget_pill_shuffle && queue.shuffleEnabled) ||
+                (viewId == R.id.media_widget_pill_favorite && favorite)
+            views.setInt(viewId, "setColorFilter", if (active) palette.accent else Color.WHITE)
           }
           return views
         }

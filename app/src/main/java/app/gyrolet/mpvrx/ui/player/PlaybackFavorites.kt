@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -130,7 +131,7 @@ internal object PlaybackFavorites {
         flow {
           val target = target(appContext, item, playsAsAudio || inMusicPlayer)
           val server = target.server
-          server?.let(::refreshServerFavorite)
+          server?.let { refreshServerFavorite(appContext, it) }
           val serverFavorite =
             server?.let { serverFavorites.map { favorites -> favorites[it.key] }.distinctUntilChanged() }
               ?: flowOf(null)
@@ -143,6 +144,17 @@ internal object PlaybackFavorites {
       }.distinctUntilChanged()
       .flowOn(Dispatchers.IO)
   }
+
+  /** The current state, as the home-screen widget shows it; it never asks a media server. */
+  suspend fun isFavorite(
+    context: Context,
+    item: PlaybackItem,
+    playsAsAudio: Boolean,
+  ): Boolean =
+    withContext(Dispatchers.IO) {
+      val target = target(context.applicationContext, item, playsAsAudio || musicPlayerItem.value == item.stableId)
+      target.server?.let { serverFavorites.value[it.key] } ?: playlists.isFavorite(target.paths, target.isAudio)
+    }
 
   /** Flips the favorite of [item]. Returns the new state, or null when there is nothing to save it under. */
   suspend fun toggle(
@@ -168,6 +180,7 @@ internal object PlaybackFavorites {
             serverFavorites.update { it + (server.key to favorite) }
             val _ = serverUpdates.trySend(server to favorite)
           }
+          MediaPlayerWidget.requestPillUpdate(appContext)
           favorite
         }
       }.await()
@@ -258,7 +271,10 @@ internal object PlaybackFavorites {
     )
   }
 
-  private fun refreshServerFavorite(server: ServerItem) {
+  private fun refreshServerFavorite(
+    context: Context,
+    server: ServerItem,
+  ) {
     val now = SystemClock.elapsedRealtime()
     val refreshedAt = serverRefreshedAt[server.key]
     if (refreshedAt != null && now - refreshedAt < SERVER_REFRESH_INTERVAL_MS) return
@@ -266,9 +282,11 @@ internal object PlaybackFavorites {
     val changes = serverChanges[server.key]
     scope.launch {
       val favorite = runCatching { server.fetchFavorite() }.getOrNull() ?: return@launch
+      val previous = serverFavorites.value[server.key]
       serverFavorites.update { favorites ->
         if (serverChanges[server.key] == changes) favorites + (server.key to favorite) else favorites
       }
+      if (serverFavorites.value[server.key] != previous) MediaPlayerWidget.requestPillUpdate(context)
     }
   }
 }

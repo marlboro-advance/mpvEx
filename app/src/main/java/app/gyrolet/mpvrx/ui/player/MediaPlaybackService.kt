@@ -271,6 +271,10 @@ class MediaPlaybackService :
 
     internal fun takeAudioOwnershipForDetachedPlayback(): Boolean = activeInstance?.takeAudioOwnership() == true
 
+    /** Whether the favorite of [item] is a music one, as the notification's heart files it. */
+    internal fun favoritePlaysAsAudio(item: PlaybackItem): Boolean =
+      activeInstance?.let { service -> service.resolveNotificationIsAudio(item, service.notificationIsAudio) } == true
+
     /** A play action by the user: takes focus back even from an app that only borrowed it. */
     internal fun reclaimAudioFocusForPlay(): Boolean = activeInstance?.takeAudioOwnership(reclaim = true) == true
 
@@ -1379,11 +1383,8 @@ class MediaPlaybackService :
     if (previous == null || queueState.items != previous.items || queueState.currentIndex != previous.currentIndex) {
       publishMediaSessionQueue(queueState)
     }
-    if (queueState.shuffleEnabled != previous?.shuffleEnabled) {
-      mediaSession.setShuffleMode(
-        if (queueState.shuffleEnabled) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE,
-      )
-    }
+    if (queueState.shuffleEnabled != previous?.shuffleEnabled) publishShuffleMode(queueState.shuffleEnabled)
+    if (queueState.repeatMode != previous?.repeatMode) publishRepeatMode(queueState.repeatMode)
 
     val currentItem = queueState.currentItem
     val currentTitle =
@@ -1494,14 +1495,47 @@ class MediaPlaybackService :
     playerPreferences.shuffleEnabled.set(next.shuffleEnabled)
   }
 
-  /** Saved like the player's shuffle button, which a player opened next applies again. */
+  /** Saved like the player's shuffle button, which a player opened next applies again. Only a playlist shuffles. */
   private fun setShuffleFromControls(enabled: Boolean) {
-    PlaybackSession.setShuffleEnabled(enabled)
-    if (PlaybackSession.queue.value.currentItem
-        ?.audiobook == null
-    ) {
-      playerPreferences.shuffleEnabled.set(enabled)
+    val queue = PlaybackSession.queue.value
+    if (queue.currentItem?.audiobook != null || (enabled && !queue.isExplicitQueue)) {
+      // Tell the controller that asked that nothing changed.
+      publishShuffleMode(queue.shuffleEnabled)
+      return
     }
+    PlaybackSession.setShuffleEnabled(enabled)
+    playerPreferences.shuffleEnabled.set(enabled)
+  }
+
+  /** Repeat as the player's button offers it: repeat all needs a playlist, so one file repeats itself. */
+  private fun setRepeatFromControls(requested: RepeatMode) {
+    val queue = PlaybackSession.queue.value
+    val audiobook = queue.currentItem?.audiobook != null
+    val mode =
+      when {
+        audiobook -> RepeatMode.OFF
+        requested == RepeatMode.ALL && !queue.isExplicitQueue -> RepeatMode.ONE
+        else -> requested
+      }
+    PlaybackSession.setRepeatMode(mode)
+    if (!audiobook) playerPreferences.repeatMode.set(mode)
+    publishRepeatMode(mode)
+  }
+
+  private fun publishShuffleMode(enabled: Boolean) {
+    mediaSession.setShuffleMode(
+      if (enabled) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE,
+    )
+  }
+
+  private fun publishRepeatMode(mode: RepeatMode) {
+    mediaSession.setRepeatMode(
+      when (mode) {
+        RepeatMode.OFF -> PlaybackStateCompat.REPEAT_MODE_NONE
+        RepeatMode.ONE -> PlaybackStateCompat.REPEAT_MODE_ONE
+        RepeatMode.ALL -> PlaybackStateCompat.REPEAT_MODE_ALL
+      },
+    )
   }
 
   private fun isNotificationOnlyAction(action: String): Boolean =
@@ -1735,8 +1769,21 @@ class MediaPlaybackService :
               if (!canHandleDetachedTransport()) return
               when (shuffleMode) {
                 PlaybackStateCompat.SHUFFLE_MODE_NONE -> setShuffleFromControls(false)
-                PlaybackStateCompat.SHUFFLE_MODE_ALL -> setShuffleFromControls(true)
+                PlaybackStateCompat.SHUFFLE_MODE_ALL, PlaybackStateCompat.SHUFFLE_MODE_GROUP ->
+                  setShuffleFromControls(true)
               }
+            }
+
+            // Watches, cars and Bluetooth players show and change repeat through the session.
+            override fun onSetRepeatMode(repeatMode: Int) {
+              if (!canHandleDetachedTransport()) return
+              setRepeatFromControls(
+                when (repeatMode) {
+                  PlaybackStateCompat.REPEAT_MODE_ONE -> RepeatMode.ONE
+                  PlaybackStateCompat.REPEAT_MODE_ALL, PlaybackStateCompat.REPEAT_MODE_GROUP -> RepeatMode.ALL
+                  else -> RepeatMode.OFF
+                },
+              )
             }
           }.also { sessionCallback = it },
         )
@@ -1807,7 +1854,8 @@ class MediaPlaybackService :
           }
         }
       // mpv-android's actions: play, pause and play/pause always, seek with a known length, and
-      // previous and next together once there is more than one item.
+      // previous and next together once there is more than one item. Repeat and shuffle follow the
+      // player's buttons: none for an audiobook, and shuffle only for a playlist.
       var actions =
         PlaybackStateCompat.ACTION_PLAY or
           PlaybackStateCompat.ACTION_PLAY_PAUSE or
@@ -1815,6 +1863,10 @@ class MediaPlaybackService :
       if (duration > 0L) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
       if (queueState.items.size > 1) {
         actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+      }
+      if (queueState.currentItem != null && queueState.currentItem?.audiobook == null) {
+        actions = actions or PlaybackStateCompat.ACTION_SET_REPEAT_MODE
+        if (queueState.isExplicitQueue) actions = actions or PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE
       }
       val stateSpeed = if (state == PlaybackStateCompat.STATE_PLAYING) playbackSpeed else 0f
       val positionMs = sanitizedPositionMs()
