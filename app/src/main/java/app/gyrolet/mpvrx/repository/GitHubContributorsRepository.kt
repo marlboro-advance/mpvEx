@@ -85,8 +85,13 @@ internal class GitHubContributorsRepository(
 
   suspend fun activeContributors(forceRefresh: Boolean = false): Result<List<GitHubContributor>> =
     cachedCredits("active_contributors", GitHubContributor.serializer(), forceRefresh) {
-      val since = Instant.now().minus(90, ChronoUnit.DAYS).toString()
-      fetchPages("commits", GitHubCommitResponse.serializer(), mapOf("since" to since))
+      val since = Instant.now().minus(RECENT_WINDOW_DAYS, ChronoUnit.DAYS).toString()
+      fetchPages(
+        "commits",
+        GitHubCommitResponse.serializer(),
+        mapOf("since" to since),
+        maxPages = CREDIT_PAGE_LIMIT,
+      )
         .distinctBy { it.sha }
         .mapNotNull { it.author?.takeIf(GitHubUserResponse::isPerson) }
         .groupBy { it.login.lowercase(Locale.ROOT) }
@@ -104,11 +109,13 @@ internal class GitHubContributorsRepository(
 
   suspend fun communityMembers(forceRefresh: Boolean = false): Result<List<GitHubCommunityMember>> =
     cachedCredits("community", GitHubCommunityMember.serializer(), forceRefresh) {
+      val since = Instant.now().minus(RECENT_WINDOW_DAYS, ChronoUnit.DAYS).toString()
       val issues =
         fetchPages(
           "issues",
           GitHubIssueResponse.serializer(),
-          mapOf("state" to "all", "sort" to "created", "direction" to "asc"),
+          mapOf("state" to "all", "since" to since),
+          maxPages = CREDIT_PAGE_LIMIT,
         ).filter { it.pullRequest == null }.distinctBy { it.number }
       val issueNumbers = issues.mapTo(mutableSetOf()) { it.number }
       val members = linkedMapOf<String, GitHubCommunityMember>()
@@ -134,7 +141,12 @@ internal class GitHubContributorsRepository(
       }
 
       issues.forEach { credit(it.user, issue = true) }
-      fetchPages("issues/comments", GitHubCommentResponse.serializer())
+      fetchPages(
+        "issues/comments",
+        GitHubCommentResponse.serializer(),
+        mapOf("since" to since),
+        maxPages = CREDIT_PAGE_LIMIT,
+      )
         .distinctBy { it.id }
         .filter { it.issueUrl.substringAfterLast('/').toIntOrNull() in issueNumbers }
         .forEach { credit(it.user, issue = false) }
@@ -173,6 +185,7 @@ internal class GitHubContributorsRepository(
         }
         try {
           val entries = fetch()
+          if (entries.isEmpty() && !cached.isNullOrEmpty()) return@withLock Result.success(cached)
           preferences
             .edit()
             .putString(key, json.encodeToString(listSerializer, entries))
@@ -191,6 +204,7 @@ internal class GitHubContributorsRepository(
     endpoint: String,
     serializer: KSerializer<T>,
     parameters: Map<String, String> = emptyMap(),
+    maxPages: Int = Int.MAX_VALUE,
   ): List<T> {
     val entries = mutableListOf<T>()
     var pageNumber = 1
@@ -213,7 +227,11 @@ internal class GitHubContributorsRepository(
       val hasNextPage =
         client.newCall(request).awaitResponse().use { response ->
           check(response.isSuccessful && response.code != 202) {
-            "GitHub credits request failed with HTTP ${response.code}"
+            if (response.header("x-ratelimit-remaining") == "0") {
+              "GitHub API rate limit reached while loading credits"
+            } else {
+              "GitHub credits request failed with HTTP ${response.code}"
+            }
           }
           val pageEntries = json.decodeFromString(ListSerializer(serializer), response.body.string())
           entries += pageEntries
@@ -225,7 +243,7 @@ internal class GitHubContributorsRepository(
             )
         }
       pageNumber++
-    } while (hasNextPage)
+    } while (hasNextPage && pageNumber <= maxPages)
     return entries
   }
 
@@ -270,6 +288,8 @@ internal class GitHubContributorsRepository(
   private companion object {
     const val API_URL = "https://api.github.com/repos/Riteshp2001/mpvRx"
     const val PAGE_SIZE = 100
+    const val RECENT_WINDOW_DAYS = 90L
+    const val CREDIT_PAGE_LIMIT = 3
     const val CACHE_TTL_MS = 24L * 60L * 60L * 1_000L
     val contributorOrder =
       compareByDescending<GitHubContributor> { it.contributions }

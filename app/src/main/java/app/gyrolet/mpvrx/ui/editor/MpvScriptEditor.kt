@@ -100,7 +100,6 @@ fun MpvScriptEditor(
   val latestOnContentChange by rememberUpdatedState(onContentChange)
   var applyingExternalText by remember { mutableStateOf(false) }
   var textSize by rememberSaveable { mutableStateOf(14f) }
-  var wordWrap by rememberSaveable { mutableStateOf(true) }
   var showSearch by rememberSaveable { mutableStateOf(false) }
   var findText by rememberSaveable { mutableStateOf("") }
   var replaceText by rememberSaveable { mutableStateOf("") }
@@ -120,7 +119,7 @@ fun MpvScriptEditor(
         setTextSize(textSize)
         setUndoEnabled(true)
         setTabWidth(4)
-        setWordwrap(wordWrap)
+        setWordwrap(false)
         setHighlightCurrentLine(true)
         setHighlightBracketPair(true)
         setScalable(true)
@@ -128,9 +127,9 @@ fun MpvScriptEditor(
         typefaceLineNumber = Typeface.MONOSPACE
         setPinLineNumber(true)
         // Sora's native scrollbars remain inside the editor viewport, not underneath the
-        // keyboard toolbar. The horizontal track is only useful if wrapping is disabled.
+        // keyboard toolbar.
         setScrollBarEnabled(true)
-        setHorizontalScrollBarEnabled(!wordWrap)
+        setHorizontalScrollBarEnabled(true)
         editable = true
         colorScheme = createEditorColorScheme(isDarkTheme)
         colorScheme.applyMpvColors(
@@ -151,11 +150,6 @@ fun MpvScriptEditor(
       editor.searcher.stopSearch()
       editor.release()
     }
-  }
-
-  LaunchedEffect(wordWrap) {
-    editor.setWordwrap(wordWrap)
-    editor.setHorizontalScrollBarEnabled(!wordWrap)
   }
 
   LaunchedEffect(textSize) {
@@ -397,11 +391,6 @@ fun MpvScriptEditor(
             label = "Line",
             active = showGoToLine,
             onClick = { showGoToLine = !showGoToLine },
-          )
-          EditorToolChip(
-            label = "Wrap",
-            active = wordWrap,
-            onClick = { wordWrap = !wordWrap },
           )
           EditorToolChip(
             label = "Select all",
