@@ -157,6 +157,7 @@ private val settingNativeOptions =
     R.string.pref_audio_drc_title to setOf("af"),
     R.string.pref_audio_spatial_title to setOf("af"),
     R.string.pref_audio_skip_silence_title to setOf("af"),
+    R.string.pref_audio_crossfade_title to setOf("audio-crossfade"),
     R.string.pref_audio_channels to setOf("af", "audio-channels"),
     R.string.pref_audio_volume_boost_cap to setOf("volume-max"),
     R.string.pref_audio_output_title to setOf("ao"),

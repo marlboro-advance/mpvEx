@@ -56,6 +56,7 @@ import app.gyrolet.mpvrx.ui.utils.popSafely
 import app.gyrolet.mpvrx.utils.media.MediaLibraryEvents
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import kotlin.math.roundToInt
 import app.gyrolet.mpvrx.presentation.components.AppTextField as TextField
 import app.gyrolet.mpvrx.ui.components.AppSlider as Slider
 import app.gyrolet.mpvrx.ui.preferences.components.AppListPreference as ListPreference
@@ -710,6 +711,32 @@ object AudioPreferencesScreen : ScrollableSettingsScreen {
                   )
                 },
               )
+
+              PreferenceDivider()
+              val crossfadeSeconds by preferences.crossfadeSeconds.collectAsState()
+              ExpressivePreferenceItem {
+                SliderPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_crossfade_title),
+                  value = crossfadeSeconds.toFloat(),
+                  enabled = "audio-crossfade" !in configOwnedOptions,
+                  onValueChange = { preferences.crossfadeSeconds.set(it.roundToInt()) },
+                  title = { Text(stringResource(R.string.pref_audio_crossfade_title)) },
+                  valueRange = 0f..AudioPreferences.MAX_CROSSFADE_SECONDS.toFloat(),
+                  valueSteps = AudioPreferences.MAX_CROSSFADE_SECONDS - 1,
+                  summary = {
+                    Text(
+                      if (crossfadeSeconds == 0) {
+                        stringResource(R.string.generic_disabled)
+                      } else {
+                        stringResource(R.string.pref_audio_crossfade_value, crossfadeSeconds)
+                      },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onSliderValueChange = { preferences.crossfadeSeconds.set(it.roundToInt()) },
+                  sliderValue = crossfadeSeconds.toFloat(),
+                )
+              }
 
               PreferenceDivider()
               val audioChannel by preferences.audioChannels.collectAsState()

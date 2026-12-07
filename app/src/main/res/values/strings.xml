@@ -405,6 +405,9 @@
   <string name="pref_audio_spatial_summary">Widens stereo tracks for a more immersive feel</string>
   <string name="pref_audio_skip_silence_title">Skip silence</string>
   <string name="pref_audio_skip_silence_summary">Shortens silent stretches, such as pauses in podcasts and audiobooks</string>
+  <string name="pref_audio_crossfade_title">Crossfade</string>
+  <string name="pref_audio_crossfade_summary">Blends the end of each song into the next one in the queue</string>
+  <string name="pref_audio_crossfade_value">%1$d s, blends each song into the next one</string>
   <string name="pref_audio_drc_title">Dynamic range compression (DRC)</string>
   <string name="pref_audio_drc_summary">Compress audio dynamic range to boost quiet dialogue and tame loud sounds</string>
   <string name="pref_audio_effects">Audio processing</string>
@@ -483,7 +486,7 @@
   <string name="pref_mpv_conf_override_video_geometry">Video geometry</string>
   <string name="pref_mpv_conf_override_video_geometry_summary">Overrides video zoom, pan, and aspect ratio.</string>
   <string name="pref_mpv_conf_override_audio_output">Audio output</string>
-  <string name="pref_mpv_conf_override_audio_output_summary">Overrides audio delay and volume boost settings.</string>
+  <string name="pref_mpv_conf_override_audio_output_summary">Overrides audio delay, volume boost, and crossfade settings.</string>
   <string name="pref_mpv_conf_override_audio_filters">Audio filters</string>
   <string name="pref_mpv_conf_override_audio_filters_summary">Overrides equalizer, DRC, and channel filters.</string>
   <string name="pref_mpv_conf_override_subtitle_loading">Subtitle loading</string>

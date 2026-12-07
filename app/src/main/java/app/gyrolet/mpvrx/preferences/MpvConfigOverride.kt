@@ -122,6 +122,7 @@ enum class MpvConfigOverride(
         "volume-max",
         "ao",
         "audio-spdif",
+        "audio-crossfade",
       ),
   ),
   AUDIO_FILTERS(

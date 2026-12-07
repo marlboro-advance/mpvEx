@@ -159,8 +159,18 @@ object PlaybackSession : MPVLib.EventObserver {
 
   // mpvlib's skipsilence filter shortens silence the way ExoPlayer's skip silence does.
   private const val SKIP_SILENCE_FILTER = "@mpvrx-skipsilence:skipsilence"
+  private const val CROSSFADE_OPTION = "audio-crossfade"
+  private const val CROSSFADE_NEXT_OPTION = "audio-crossfade-next"
+
+  // How long before its duration eof-reached may come at the real end of a file.
+  private const val END_OF_FILE_SLACK_SECONDS = 2.0
   private var spatialAudioObserverStarted = false
   private var appliedSpatialFilter: String? = null
+
+  // Whether mpv holds the end of the playing song back to crossfade it into the song that load()
+  // starts next (--audio-crossfade-next), and the crossfade's length.
+  @Volatile private var crossfadeIntoNextLoad = false
+  @Volatile private var crossfadeSeconds = 0.0
   private var selectedAutoEqProfile: AutoEqProfile? = null
   private var appliedAutoEqFilter: String? = null
   private var failedAutoEqGeneration: Long? = null
@@ -1847,16 +1857,28 @@ object PlaybackSession : MPVLib.EventObserver {
       // A saved video-track id belongs to the outgoing file only. Never carry it into a new load.
       suspendedVideoTrack = null
       desiredPaused = positionRestoreOverride?.paused ?: false
+      val initialPosition = initialPositionSeconds?.takeIf { it.isFinite() && it > 0.0 }
+
+      // The end of the song that just ended still plays: mpv held it back for --audio-crossfade-next
+      // and crossfades it into this song, so this transition is neither muted nor paused. (Once
+      // that end has played out, keep-open pauses.)
+      val continuesCrossfade =
+        crossfadeIntoNextLoad &&
+          resolvedItem.audiobook == null &&
+          resolvedItem.isDefinitelyAudioOnly() &&
+          positionRestoreOverride == null &&
+          initialPosition == null &&
+          MPVLib.getPropertyBoolean("eof-reached") == true &&
+          MPVLib.getPropertyBoolean("pause") == false
 
       // Keep replacement/startup audio muted until mpv has restarted cleanly. FILE_LOADED can be
       // followed by saved-position and audio-track restoration; without this guard tiny fragments
       // from the pre-restore timeline can reach AudioTrack and sound like a glitch/warble.
-      beginPlaybackTransitionAudioGuardLocked(canRestore = true)
+      if (!continuesCrossfade) beginPlaybackTransitionAudioGuardLocked(canRestore = true)
 
       val generation = _state.value.generation + 1L
       _sleepAtSongEnd.value = false
       sleepTimerEofGeneration = null
-      val initialPosition = initialPositionSeconds?.takeIf { it.isFinite() && it > 0.0 }
       pendingPositionRestoreGeneration =
         generation.takeIf {
           positionRestoreOverride != null || (restoreSavedPosition && !resolvedItem.isDefinitelyAudioOnly())
@@ -1924,7 +1946,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
       val loadOptions =
         buildList {
-          add("pause=yes")
+          if (!continuesCrossfade) add("pause=yes")
           add(
             if (selectVideoForNewFile &&
               (!deferVideoSelectionUntilSurface || ytdlVideoRequiresSelection)
@@ -2600,7 +2622,7 @@ object PlaybackSession : MPVLib.EventObserver {
       if (current.phase != PlaybackPhase.LOADING &&
         MPVLib.getPropertyBoolean("eof-reached") == true &&
         MPVLib.getPropertyDouble("duration")?.let { duration ->
-          duration > 0 && (MPVLib.getPropertyDouble("time-pos") ?: 0.0) >= duration - 2.0
+          duration > 0 && (MPVLib.getPropertyDouble("time-pos") ?: 0.0) >= duration - endOfFileSlackSeconds(duration)
         } == true
       ) {
         sleepTimerEofGeneration = current.generation
@@ -2733,7 +2755,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
     val duration = MPVLib.getPropertyDouble("duration")?.takeIf { it.isFinite() && it > 0.0 } ?: return
     val position = MPVLib.getPropertyDouble("time-pos")?.takeIf { it.isFinite() } ?: return
-    if (position < duration - 2.0) return
+    if (position < duration - endOfFileSlackSeconds(duration)) return
     MPVLib.command(*prepareSeekCommandLocked(arrayOf("seek", "0", "absolute+exact")))
   }
 
@@ -2863,7 +2885,69 @@ object PlaybackSession : MPVLib.EventObserver {
         nativeLock.withLock { applySkipSilenceLocked() }
       }
     }
+    nativeEvents.launch {
+      combine(
+        audioPreferences.crossfadeSeconds.changes(),
+        playerPreferences.autoplayNextAudio.changes(),
+        _queue,
+        _sleepAtSongEnd,
+      ) { _, _, _, _ -> }
+        .collect { nativeLock.withLock { applyCrossfadeLocked() } }
+    }
   }
+
+  /**
+   * mpvlib crossfades into the file mpv plays next by itself, but this app replaces the playing file
+   * instead (loadfile replace with keep-open). --audio-crossfade-next tells mpv that load() starts
+   * another song once this one ends, so mpv holds the end of it back to play over that song.
+   */
+  private fun applyCrossfadeLocked() {
+    if (!nativeCoreReady) return
+    runCatching {
+      // The queue moves on before load() replaces a song whose crossfade already started.
+      if (crossfadeIntoNextLoad && MPVLib.getPropertyBoolean("eof-reached") == true) return
+      val seconds =
+        if (MpvConfigOverridePolicy.isOwnedByMpvConf(CROSSFADE_OPTION)) {
+          MPVLib.getPropertyDouble(CROSSFADE_OPTION) ?: 0.0
+        } else {
+          audioPreferences.crossfadeSeconds
+            .get()
+            .coerceIn(0, AudioPreferences.MAX_CROSSFADE_SECONDS)
+            .toDouble()
+            .also { MPVLib.setPropertyDouble(CROSSFADE_OPTION, it) }
+        }
+      val intoNext = seconds > 0.0 && loadsNextSongAtEndLocked()
+      MPVLib.setPropertyBoolean(CROSSFADE_NEXT_OPTION, intoNext)
+      crossfadeSeconds = seconds
+      crossfadeIntoNextLoad = intoNext
+    }.onFailure { error ->
+      Log.w(TAG, "Unable to update crossfade", error)
+    }
+  }
+
+  /** Whether the end-of-file handlers load() a different song once the playing song ends. */
+  private fun loadsNextSongAtEndLocked(): Boolean {
+    val current = _state.value.currentItem ?: return false
+    val queue = _queue.value
+    if (_sleepAtSongEnd.value ||
+      current.audiobook != null ||
+      !current.isDefinitelyAudioOnly() ||
+      queue.items.size < 2 ||
+      queue.repeatMode == RepeatMode.ONE ||
+      (!playerPreferences.autoplayNextAudio.get() && queue.repeatMode != RepeatMode.ALL)
+    ) {
+      return false
+    }
+    val next = PlaybackQueueReducer.peekNext(queue) ?: return false
+    return next.audiobook == null && next.isDefinitelyAudioOnly() && !next.requiresTorrentResolution()
+  }
+
+  /**
+   * How long before its duration a song may report eof-reached and still have ended: a song that
+   * crossfades into the next one ends where its crossfade starts.
+   */
+  fun endOfFileSlackSeconds(duration: Double): Double =
+    END_OF_FILE_SLACK_SECONDS + if (crossfadeIntoNextLoad) minOf(crossfadeSeconds, duration / 2) else 0.0
 
   /** Keeps mpvlib's skipsilence filter first in the chain while skip silence is on. */
   private fun applySkipSilenceLocked() {
@@ -3228,6 +3312,7 @@ object PlaybackSession : MPVLib.EventObserver {
               updateState { it.copy(phase = PlaybackPhase.LOADING, activeGeneration = it.generation) }
               beginSessionBatteryMeasurementLocked(_state.value.generation)
               applySpatialAudioLocked()
+              applyCrossfadeLocked()
             }
             if (supersededStopGeneration != 0L && _state.value.generation > supersededStopGeneration) {
               // libmpv normally delivers the old STOP END_FILE before START_FILE for the replacement.

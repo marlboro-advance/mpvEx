@@ -1300,6 +1300,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_audio_crossfade_title,
+          summaryRes = R.string.pref_audio_crossfade_summary,
+          keywords = listOf("crossfade", "fade", "blend", "transition", "gapless", "music", "song"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_video_background_playback_title,
           summaryRes = R.string.pref_video_background_playback_summary,
           keywords = listOf("background", "playback", "video", "home", "screen off", "long press", "once"),

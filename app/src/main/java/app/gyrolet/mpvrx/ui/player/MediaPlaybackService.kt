@@ -1642,7 +1642,7 @@ class MediaPlaybackService :
       // still describe the previous position when the EOF property event arrives.
       val duration = PlaybackSession.getPropertyDouble("duration") ?: mediaDurationSeconds
       val position = PlaybackSession.getPropertyDouble("time-pos") ?: currentPositionSeconds
-      if (duration > 0.0 && position < duration - 2.0) return
+      if (duration > 0.0 && position < duration - PlaybackSession.endOfFileSlackSeconds(duration)) return
     }
     handledEofGeneration = expectedGeneration
     if (PlaybackSession.handleSleepTimerEndOfSong(expectedGeneration)) return
