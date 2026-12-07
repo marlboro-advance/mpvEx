@@ -3068,9 +3068,10 @@ fun AudioPlayerControls(
                     color = pillBg,
                     modifier =
                       Modifier.combinedClickable(
-                        onClick = { showAudioFormatDetails = !showAudioFormatDetails },
-                        onLongClick = { onOpenSheet(Sheets.AudioProperties) },
-                        onLongClickLabel = stringResource(R.string.audio_information_title),
+                        onClick = { onOpenSheet(Sheets.AudioProperties) },
+                        onClickLabel = stringResource(R.string.audio_information_title),
+                        onLongClick = { showAudioFormatDetails = !showAudioFormatDetails },
+                        onLongClickLabel = stringResource(R.string.audio_info_toggle_chip_details),
                       ),
                   ) {
                     if (!showAudioFormatDetails && codecBadge.asset != null) {

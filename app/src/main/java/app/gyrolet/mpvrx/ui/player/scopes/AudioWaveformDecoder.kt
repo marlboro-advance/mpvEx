@@ -46,12 +46,46 @@ internal object AudioWaveformDecoder {
     durationSeconds: Float,
     columnCount: Int,
   ): AudioWaveformData {
+    var accumulator: WaveformAccumulator? = null
+    val stream =
+      decodeAudioPcm(
+        context = context,
+        source = source,
+        audioTrackOrdinal = audioTrackOrdinal,
+        durationSeconds = durationSeconds.toDouble(),
+        ffIndex = track.ffIndex,
+      ) { samples, timeUs, pcm ->
+        val current =
+          accumulator ?: WaveformAccumulator(
+            width = columnCount.coerceIn(256, 4_096),
+            channelCount = pcm.channelCount,
+            durationUs = pcm.durationUs ?: 100_000L,
+            sampleRate = pcm.sampleRate,
+          ).also { accumulator = it }
+        current.consume(samples, timeUs)
+      }
+    val result = checkNotNull(accumulator) { "Decoder produced no audio samples" }
+    return AudioWaveformData(
+      trackId = track.id,
+      durationSeconds = (stream.durationUs ?: 100_000L) / 1_000_000f,
+      channels = result.finish(channelLabels(track, result.channelCount)),
+    )
+  }
+
+  internal suspend fun decodeAudioPcm(
+    context: Context,
+    source: String,
+    audioTrackOrdinal: Int,
+    durationSeconds: Double?,
+    ffIndex: Long? = null,
+    consume: (PcmSamples, Long, DecodedAudioFormat) -> Unit,
+  ): DecodedAudioFormat {
     require(source.isNotBlank()) { "Media source is unavailable" }
     val extractor = MediaExtractor()
     var codec: MediaCodec? = null
     try {
       setDataSource(extractor, context, source)
-      val extractorTrack = resolveTrackIndex(extractor, track, audioTrackOrdinal)
+      val extractorTrack = resolveTrackIndex(extractor, ffIndex, audioTrackOrdinal)
       val inputFormat = extractor.getTrackFormat(extractorTrack)
       val mime =
         inputFormat
@@ -68,9 +102,9 @@ internal object AudioWaveformDecoder {
         inputFormat
           .longOrNull(MediaFormat.KEY_DURATION)
           ?.takeIf { it > 0L }
-          ?: (durationSeconds.coerceAtLeast(0.1f) * 1_000_000L).toLong()
+          ?: durationSeconds?.takeIf { it.isFinite() && it > 0 }?.let { (it * 1_000_000).toLong().coerceAtLeast(1L) }
       var outputFormat = inputFormat
-      var accumulator: WaveformAccumulator? = null
+      var decodedFormat: DecodedAudioFormat? = null
       var inputEnded = false
       var outputEnded = false
       val bufferInfo = MediaCodec.BufferInfo()
@@ -94,35 +128,31 @@ internal object AudioWaveformDecoder {
         }
 
         when (val outputIndex = codec.dequeueOutputBuffer(bufferInfo, DEQUEUE_TIMEOUT_US)) {
-          MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> outputFormat = codec.outputFormat
+          MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+            outputFormat = codec.outputFormat
+            decodedFormat = null
+          }
           MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
           else -> {
             if (outputIndex >= 0) {
               val outputBuffer = codec.getOutputBuffer(outputIndex)
               if (outputBuffer != null && bufferInfo.size > 0) {
-                val channelCount =
-                  outputFormat.integerOrNull(MediaFormat.KEY_CHANNEL_COUNT)?.coerceAtLeast(1)
-                    ?: track.demuxChannelCount?.toInt()?.coerceAtLeast(1)
-                    ?: 2
-                val sampleRate =
-                  outputFormat.integerOrNull(MediaFormat.KEY_SAMPLE_RATE)?.coerceAtLeast(1)
-                    ?: track.demuxSampleRate?.toInt()?.coerceAtLeast(1)
-                    ?: 48_000
-                val pcmEncoding =
-                  outputFormat.integerOrNull(MediaFormat.KEY_PCM_ENCODING) ?: AudioFormat.ENCODING_PCM_16BIT
-                val currentAccumulator =
-                  accumulator ?: WaveformAccumulator(
-                    width = columnCount.coerceIn(256, 4_096),
-                    channelCount = channelCount,
+                val format =
+                  decodedFormat ?: DecodedAudioFormat(
+                    channelCount =
+                      outputFormat.integerOrNull(MediaFormat.KEY_CHANNEL_COUNT)?.takeIf { it > 0 }
+                        ?: inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT),
+                    sampleRate =
+                      outputFormat.integerOrNull(MediaFormat.KEY_SAMPLE_RATE)?.takeIf { it > 0 }
+                        ?: inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE),
+                    encoding =
+                      outputFormat.integerOrNull(MediaFormat.KEY_PCM_ENCODING) ?: AudioFormat.ENCODING_PCM_16BIT,
                     durationUs = durationUs,
-                    sampleRate = sampleRate,
-                  ).also { accumulator = it }
-                currentAccumulator.consume(
-                  buffer = outputBuffer,
-                  offset = bufferInfo.offset,
-                  size = bufferInfo.size,
-                  presentationTimeUs = bufferInfo.presentationTimeUs,
-                  pcmEncoding = pcmEncoding,
+                  ).also { decodedFormat = it }
+                consume(
+                  PcmSamples(outputBuffer, bufferInfo.offset, bufferInfo.size, format.encoding),
+                  bufferInfo.presentationTimeUs,
+                  format,
                 )
               }
               outputEnded = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
@@ -132,14 +162,7 @@ internal object AudioWaveformDecoder {
         }
       }
 
-      val waveform =
-        accumulator?.finish(channelLabels(track, accumulator.channelCount))
-          ?: error("Decoder produced no audio samples")
-      return AudioWaveformData(
-        trackId = track.id,
-        durationSeconds = durationUs / 1_000_000f,
-        channels = waveform,
-      )
+      return checkNotNull(decodedFormat) { "Decoder produced no audio samples" }
     } finally {
       val _ = runCatching { codec?.stop() }
       val _ = runCatching { codec?.release() }
@@ -164,10 +187,10 @@ internal object AudioWaveformDecoder {
 
   private fun resolveTrackIndex(
     extractor: MediaExtractor,
-    track: TrackNode,
+    ffIndex: Long?,
     audioTrackOrdinal: Int,
   ): Int {
-    track.ffIndex
+    ffIndex
       ?.toInt()
       ?.takeIf { index ->
         index in 0 until extractor.trackCount &&
@@ -179,7 +202,6 @@ internal object AudioWaveformDecoder {
         extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
       }
     return audioTracks.getOrNull(audioTrackOrdinal.coerceAtLeast(0))
-      ?: audioTracks.firstOrNull()
       ?: error("No decodable audio stream found")
   }
 
@@ -227,26 +249,16 @@ internal object AudioWaveformDecoder {
     private val sampleStride = max(1L, estimatedFrameCount / (width * SAMPLES_PER_COLUMN)).toInt()
 
     fun consume(
-      buffer: ByteBuffer,
-      offset: Int,
-      size: Int,
+      samples: PcmSamples,
       presentationTimeUs: Long,
-      pcmEncoding: Int,
     ) {
-      val bytesPerSample = bytesPerSample(pcmEncoding)
-      val frameSize = bytesPerSample * channelCount
-      if (frameSize <= 0 || size < frameSize) return
-      val frameCount = size / frameSize
-      val data = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-
+      val frameCount = samples.size / channelCount
       var frame = 0
       while (frame < frameCount) {
         val timeUs = presentationTimeUs + frame * 1_000_000L / sampleRate
         val column = ((timeUs.coerceIn(0L, durationUs) * width) / durationUs).toInt().coerceIn(0, width - 1)
         for (channel in 0 until channelCount) {
-          val sampleOffset = offset + (frame * channelCount + channel) * bytesPerSample
-          if (sampleOffset + bytesPerSample > offset + size) break
-          val sample = readSample(data, sampleOffset, pcmEncoding).coerceIn(-1f, 1f)
+          val sample = samples[frame * channelCount + channel].coerceIn(-1f, 1f)
           if (!touched[channel][column]) {
             minimum[channel][column] = sample
             maximum[channel][column] = sample
@@ -268,32 +280,52 @@ internal object AudioWaveformDecoder {
           maximum = maximum[channel],
         )
       }
+  }
+}
 
-    private fun bytesPerSample(encoding: Int): Int =
-      when (encoding) {
-        AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 4
-        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
-        AudioFormat.ENCODING_PCM_8BIT -> 1
-        else -> 2
-      }
+internal data class DecodedAudioFormat(
+  val channelCount: Int,
+  val sampleRate: Int,
+  val encoding: Int,
+  val durationUs: Long?,
+) {
+  init {
+    require(channelCount > 0 && sampleRate > 0) { "Invalid decoded audio format" }
+  }
+}
 
-    private fun readSample(
-      buffer: ByteBuffer,
-      offset: Int,
-      encoding: Int,
-    ): Float =
-      when (encoding) {
-        AudioFormat.ENCODING_PCM_FLOAT -> buffer.getFloat(offset)
-        AudioFormat.ENCODING_PCM_32BIT -> buffer.getInt(offset) / Int.MAX_VALUE.toFloat()
-        AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
-          val value =
-            (buffer.get(offset).toInt() and 0xFF) or
-              ((buffer.get(offset + 1).toInt() and 0xFF) shl 8) or
-              (buffer.get(offset + 2).toInt() shl 16)
-          value / 8_388_607f
-        }
-        AudioFormat.ENCODING_PCM_8BIT -> ((buffer.get(offset).toInt() and 0xFF) - 128) / 128f
-        else -> buffer.getShort(offset) / Short.MAX_VALUE.toFloat()
+/** A view of interleaved PCM valid only until the decoder releases its output buffer. */
+internal class PcmSamples(
+  buffer: ByteBuffer,
+  private val offset: Int,
+  byteCount: Int,
+  private val encoding: Int,
+) {
+  private val data = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+  private val bytesPerSample =
+    when (encoding) {
+      AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 4
+      AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+      AudioFormat.ENCODING_PCM_8BIT -> 1
+      AudioFormat.ENCODING_PCM_16BIT -> 2
+      else -> error("Unsupported decoded PCM encoding: $encoding")
+    }
+  val size: Int = byteCount / bytesPerSample
+
+  operator fun get(index: Int): Float {
+    val position = offset + index * bytesPerSample
+    return when (encoding) {
+      AudioFormat.ENCODING_PCM_FLOAT -> data.getFloat(position).takeIf(Float::isFinite) ?: 0f
+      AudioFormat.ENCODING_PCM_32BIT -> data.getInt(position) / 2_147_483_648f
+      AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+        val value =
+          (data.get(position).toInt() and 0xFF) or
+            ((data.get(position + 1).toInt() and 0xFF) shl 8) or
+            (data.get(position + 2).toInt() shl 16)
+        value / 8_388_608f
       }
+      AudioFormat.ENCODING_PCM_8BIT -> ((data.get(position).toInt() and 0xFF) - 128) / 128f
+      else -> data.getShort(position) / 32_768f
+    }
   }
 }

@@ -94,14 +94,9 @@ internal fun AudioOutputSheet(
         val (currentRoutes, currentVolume) =
           withContext(Dispatchers.IO) {
             val devices =
-              if (canReadRoutes && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                try {
-                  audioManager.getAudioDevicesForAttributes(musicAttributes).distinctBy { it.id }.map {
-                    OutputDevice(it.type, it.productName.toString().trim())
-                  }
-                } catch (error: SecurityException) {
-                  Log.w(TAG, "Android did not expose the current media route", error)
-                  null
+              if (canReadRoutes) {
+                audioManager.readMediaOutputDevices()?.map {
+                  OutputDevice(it.type, it.productName.toString().trim())
                 }
               } else {
                 null
@@ -329,6 +324,16 @@ private fun AudioManager.readMediaVolume(): MediaVolume =
     max = getStreamMaxVolume(AudioManager.STREAM_MUSIC),
     fixed = isVolumeFixed,
   )
+
+internal fun AudioManager.readMediaOutputDevices(): List<AudioDeviceInfo>? {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+  return try {
+    getAudioDevicesForAttributes(musicAttributes).distinctBy { it.id }
+  } catch (error: SecurityException) {
+    Log.w(TAG, "Android did not expose the current media route", error)
+    null
+  }
+}
 
 private fun openAndroidOutputPicker(context: Context): Boolean {
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

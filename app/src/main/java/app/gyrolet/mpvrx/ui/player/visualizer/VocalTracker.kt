@@ -9,6 +9,7 @@
 
 package app.gyrolet.mpvrx.ui.player.visualizer
 
+import app.gyrolet.mpvrx.ui.player.scopes.PcmFft
 import java.util.Arrays
 import kotlin.math.PI
 import kotlin.math.abs
@@ -19,7 +20,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -58,9 +58,7 @@ class VocalTracker {
   private var sampleRate = 0
   private var binHz = 1f
   private var window = FloatArray(0)
-  private var cosTable = FloatArray(0)
-  private var sinTable = FloatArray(0)
-  private var bitReverse = IntArray(0)
+  private var fft = PcmFft(2)
   private var real = FloatArray(0)
   private var imaginary = FloatArray(0)
   private var power = FloatArray(0)
@@ -173,10 +171,7 @@ class VocalTracker {
     binHz = rate.toFloat() / size
     val half = size / 2
     window = FloatArray(size) { index -> (0.5 - 0.5 * cos(2.0 * PI * index / (size - 1))).toFloat() }
-    cosTable = FloatArray(half) { index -> cos(2.0 * PI * index / size).toFloat() }
-    sinTable = FloatArray(half) { index -> sin(2.0 * PI * index / size).toFloat() }
-    val bits = Integer.numberOfTrailingZeros(size)
-    bitReverse = IntArray(size) { index -> Integer.reverse(index) ushr (Int.SIZE_BITS - bits) }
+    fft = PcmFft(size)
     real = FloatArray(size)
     imaginary = FloatArray(size)
     power = FloatArray(half + 1)
@@ -265,7 +260,7 @@ class VocalTracker {
       real[index] = (samples[start + index] - mean) * window[index]
       imaginary[index] = 0f
     }
-    fft()
+    fft.transform(real, imaginary)
     val scale = 4f / size
     var total = 0f
     for (index in bandStart..bandEnd) {
@@ -276,45 +271,6 @@ class VocalTracker {
       total += binPower
     }
     return total
-  }
-
-  private fun fft() {
-    val size = fftSize
-    for (index in 0 until size) {
-      val reversed = bitReverse[index]
-      if (reversed > index) {
-        val swapReal = real[index]
-        real[index] = real[reversed]
-        real[reversed] = swapReal
-        val swapImaginary = imaginary[index]
-        imaginary[index] = imaginary[reversed]
-        imaginary[reversed] = swapImaginary
-      }
-    }
-    var span = 2
-    while (span <= size) {
-      val half = span / 2
-      val tableStep = size / span
-      var blockStart = 0
-      while (blockStart < size) {
-        var table = 0
-        for (offset in 0 until half) {
-          val twiddleReal = cosTable[table]
-          val twiddleImaginary = -sinTable[table]
-          val top = blockStart + offset
-          val bottom = top + half
-          val productReal = real[bottom] * twiddleReal - imaginary[bottom] * twiddleImaginary
-          val productImaginary = real[bottom] * twiddleImaginary + imaginary[bottom] * twiddleReal
-          real[bottom] = real[top] - productReal
-          imaginary[bottom] = imaginary[top] - productImaginary
-          real[top] += productReal
-          imaginary[top] += productImaginary
-          table += tableStep
-        }
-        blockStart += span
-      }
-      span *= 2
-    }
   }
 
   /**
