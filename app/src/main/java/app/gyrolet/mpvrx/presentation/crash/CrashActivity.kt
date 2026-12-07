@@ -236,17 +236,19 @@ class CrashActivity : AppCompatActivity() {
           appendLine(appLog)
         }.toString()
 
-    fun collectDeviceInfo(): String =
-      """
-      App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA})
-      Android version: ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})
-      Device brand: ${Build.BRAND}
-      Device manufacturer: ${Build.MANUFACTURER}
-      Device model: ${Build.MODEL} (${Build.DEVICE})
-      MPV version: ${Utils.VERSIONS.mpv}
-      ffmpeg version: ${Utils.VERSIONS.ffmpeg}
-      libplacebo version: ${Utils.VERSIONS.libPlacebo}
-      """.trimIndent()
+    fun collectDeviceInfo(includeFongMiFfmpegSuffix: Boolean = true): String {
+      val ffmpegVersion = Utils.VERSIONS.ffmpeg
+      return """
+        App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA})
+        Android version: ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})
+        Device brand: ${Build.BRAND}
+        Device manufacturer: ${Build.MANUFACTURER}
+        Device model: ${Build.MODEL} (${Build.DEVICE})
+        MPV version: ${Utils.VERSIONS.mpv}
+        ffmpeg version: ${if (includeFongMiFfmpegSuffix) ffmpegVersion else ffmpegVersion.removeSuffix("-fongmi")}
+        libplacebo version: ${Utils.VERSIONS.libPlacebo}
+        """.trimIndent()
+    }
   }
 
   @Composable

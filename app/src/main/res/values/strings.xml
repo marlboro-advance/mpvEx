@@ -667,6 +667,7 @@
   <string name="toast_sleep_timer_ended">Sleep timer ended</string>
   <string name="volume_slider_absolute_value" translatable="false">%d</string>
   <string name="github_repo_url" translatable="false">https://github.com/Riteshp2001/mpvRx</string>
+  <string name="telegram_group_url" translatable="false">https://t.me/+yA0f2nknCAc1ODZl</string>
   <string name="swap_the_volume_and_brightness_slider">Swap volume and brightness slider</string>
   <string name="pref_player_display_reduce_player_animation">Reduce player animation</string>
   <!-- Animation settings -->
@@ -1513,6 +1514,13 @@
   <string name="onboarding_all_set_desc">Change permissions anytime in system settings.</string>
   <string name="onboarding_missing_permissions_title">Not granted</string>
   <string name="onboarding_missing_permissions_desc">You can grant these later when needed.</string>
+  <string name="play_store_welcome_title">Welcome to mpvRx</string>
+  <string name="play_store_welcome_intro">This edition uses the mpv playback engine and receives updates through Google Play.</string>
+  <string name="play_store_welcome_github_title">Full edition on GitHub</string>
+  <string name="play_store_welcome_github_description">Explore the separate open-source edition with additional streaming tools.</string>
+  <string name="play_store_welcome_telegram_title">Join our Telegram group</string>
+  <string name="play_store_welcome_telegram_description">Get help, share feedback, and follow what’s new in mpvRx.</string>
+  <string name="play_store_welcome_continue">Continue to mpvRx</string>
   <string name="storage_permission_needed_title">Storage access needed</string>
   <string name="storage_permission_needed_desc">Grant storage access to browse and play your media.</string>
   <string name="storage_permission_grant">Grant access</string>

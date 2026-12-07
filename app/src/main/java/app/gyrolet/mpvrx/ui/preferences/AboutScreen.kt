@@ -353,7 +353,7 @@ object AboutScreen : ScrollableSettingsScreen {
                   )
                 }
                 Text(
-                  text = collectDeviceInfo(),
+                  text = collectDeviceInfo(includeFongMiFfmpegSuffix = !BuildConfig.IS_PLAY_STORE_BUILD),
                   modifier = Modifier.padding(bottom = 8.dp),
                   style = MaterialTheme.typography.bodySmall,
                   color = cs.onPrimaryContainer.copy(alpha = 0.85f),
