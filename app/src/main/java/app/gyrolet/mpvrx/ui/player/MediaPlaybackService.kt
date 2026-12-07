@@ -60,7 +60,6 @@ import app.gyrolet.mpvrx.preferences.GesturePreferences
 import app.gyrolet.mpvrx.preferences.MpvConfigControlledFeatures
 import app.gyrolet.mpvrx.preferences.MpvConfigOverridePolicy
 import app.gyrolet.mpvrx.preferences.NotificationButton
-import app.gyrolet.mpvrx.preferences.NotificationButtonChoice
 import app.gyrolet.mpvrx.preferences.NotificationButtonProfile
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.SubtitlesPreferences
@@ -69,8 +68,6 @@ import app.gyrolet.mpvrx.repository.lyrics.LyricsRepository
 import app.gyrolet.mpvrx.ui.components.AppToast
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.floating.FloatingLyricsController
-import app.gyrolet.mpvrx.ui.preferences.canBePressed
-import app.gyrolet.mpvrx.ui.preferences.savedCustomButtons
 import app.gyrolet.mpvrx.utils.logging.Log
 import app.gyrolet.mpvrx.utils.media.PlaybackStateEvents
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
@@ -148,9 +145,6 @@ class MediaPlaybackService :
     private const val ACTION_NOTIFICATION_PREVIOUS_CHAPTER = "app.gyrolet.mpvrx.action.NOTIFICATION_PREVIOUS_CHAPTER"
     private const val ACTION_NOTIFICATION_NEXT_CHAPTER = "app.gyrolet.mpvrx.action.NOTIFICATION_NEXT_CHAPTER"
     private const val ACTION_NOTIFICATION_SPEED = "app.gyrolet.mpvrx.action.NOTIFICATION_SPEED"
-
-    // Followed by the id of the custom button to press.
-    private const val ACTION_NOTIFICATION_CUSTOM_BUTTON = "app.gyrolet.mpvrx.action.NOTIFICATION_CUSTOM_BUTTON:"
 
     // Only the notification sends these; none of them may promote the service or take audio focus.
     private val NOTIFICATION_ONLY_ACTIONS =
@@ -455,9 +449,8 @@ class MediaPlaybackService :
   // Transport actions never change; creating a PendingIntent is a binder call per notification.
   private val transportIntents = java.util.concurrent.ConcurrentHashMap<String, PendingIntent>()
 
-  // What the side buttons need beyond the session: usable custom buttons (id to title), chapter
-  // counts, and the current item's favorite state keyed by its stable id.
-  private var notificationCustomButtons: Map<String, String> = emptyMap()
+  // What the side buttons need beyond the session: chapter counts and the current item's favorite
+  // state keyed by its stable id.
   private var nativeChapterCount = 0
   private var audiobookChapterCount = 0
   private var favoriteMedia: Pair<String, Boolean>? = null
@@ -822,18 +815,6 @@ class MediaPlaybackService :
         .changes()
         .distinctUntilChanged()
         .collect { updateNotification() }
-    }
-
-    serviceScope.launch {
-      playerPreferences.customButtons
-        .changes()
-        .map { json -> savedCustomButtons(json).filter { it.canBePressed }.associate { it.id to it.title } }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
-        .collect { buttons ->
-          notificationCustomButtons = buttons
-          updateMediaSessionPlaybackState()
-        }
     }
 
     serviceScope.launch {
@@ -1538,8 +1519,7 @@ class MediaPlaybackService :
     )
   }
 
-  private fun isNotificationOnlyAction(action: String): Boolean =
-    action in NOTIFICATION_ONLY_ACTIONS || action.startsWith(ACTION_NOTIFICATION_CUSTOM_BUTTON)
+  private fun isNotificationOnlyAction(action: String): Boolean = action in NOTIFICATION_ONLY_ACTIONS
 
   /** A tap on a side button, from the notification or the system media controls. */
   private fun handleSideButton(action: String) {
@@ -1552,10 +1532,6 @@ class MediaPlaybackService :
       ACTION_NOTIFICATION_PREVIOUS_CHAPTER -> stepChapterFromNotification(-1)
       ACTION_NOTIFICATION_NEXT_CHAPTER -> stepChapterFromNotification(1)
       ACTION_NOTIFICATION_SPEED -> cycleNotificationSpeed()
-      else ->
-        if (action.startsWith(ACTION_NOTIFICATION_CUSTOM_BUTTON)) {
-          pressCustomButton(action.removePrefix(ACTION_NOTIFICATION_CUSTOM_BUTTON))
-        }
     }
   }
 
@@ -1598,12 +1574,6 @@ class MediaPlaybackService :
     val speed = nextNotificationSpeed(playbackSpeed)
     // An audiobook keeps its own speed, exactly as when it is changed in the player.
     if (item.audiobook != null) AudiobookPlayback.setSpeed(speed) else PlaybackSession.setPropertyFloat("speed", speed)
-  }
-
-  private fun pressCustomButton(id: String) {
-    if (!canHandleTransportAction() || id !in notificationCustomButtons) return
-    // The message the player's generated custom-buttons script answers, as in PlayerViewModel.callCustomButton.
-    PlaybackSession.command("script-message", "call_button_${id.replace("-", "_")}")
   }
 
   private fun stopPlaybackAndService(
@@ -2199,11 +2169,11 @@ class MediaPlaybackService :
   }
 
   private fun notificationButton(
-    choice: NotificationButtonChoice,
+    button: NotificationButton,
     item: PlaybackItem,
   ): MediaNotificationButton? {
-    val requestCode = SIDE_BUTTON_REQUEST_CODE + choice.button.ordinal
-    return when (choice.button) {
+    val requestCode = SIDE_BUTTON_REQUEST_CODE + button.ordinal
+    return when (button) {
       NotificationButton.None -> null
       NotificationButton.Close -> closeButton()
       NotificationButton.RepeatShuffle ->
@@ -2219,7 +2189,7 @@ class MediaPlaybackService :
         )
       }
       NotificationButton.Rewind, NotificationButton.Forward -> {
-        val forward = choice.button == NotificationButton.Forward
+        val forward = button == NotificationButton.Forward
         val seconds = notificationSeekSeconds()
         val duration = resources.getQuantityString(R.plurals.seconds, seconds, seconds)
         // A live stream has no length to seek in.
@@ -2231,7 +2201,7 @@ class MediaPlaybackService :
         ).takeIf { mediaDurationSeconds > 0.0 }
       }
       NotificationButton.PreviousChapter, NotificationButton.NextChapter -> {
-        val next = choice.button == NotificationButton.NextChapter
+        val next = button == NotificationButton.NextChapter
         val chapters = if (item.audiobook != null) audiobookChapterCount else nativeChapterCount
         MediaNotificationButton(
           action = if (next) ACTION_NOTIFICATION_NEXT_CHAPTER else ACTION_NOTIFICATION_PREVIOUS_CHAPTER,
@@ -2247,15 +2217,6 @@ class MediaPlaybackService :
           icon = speedIcon(playbackSpeed),
           requestCode = requestCode,
         ).takeUnless { MpvConfigOverridePolicy.isOwnedByMpvConf("speed") }
-      NotificationButton.CustomButton ->
-        notificationCustomButtons[choice.customButtonId]?.let { title ->
-          MediaNotificationButton(
-            action = ACTION_NOTIFICATION_CUSTOM_BUTTON + choice.customButtonId,
-            label = title,
-            icon = Icons.Platform.CustomButton,
-            requestCode = requestCode,
-          )
-        }
     }
   }
 
@@ -2295,13 +2256,13 @@ class MediaPlaybackService :
 
   private fun showsFavoriteButton(item: PlaybackItem): Boolean {
     val slots = playerPreferences.notificationButtons(notificationProfile(item))
-    return slots.left.get().button == NotificationButton.Favorite ||
-      slots.right.get().button == NotificationButton.Favorite
+    return slots.left.get() == NotificationButton.Favorite ||
+      slots.right.get() == NotificationButton.Favorite
   }
 
   /** Emits at once, then whenever a side button choice or the seek step changes. */
   private fun notificationButtonSettings(): Flow<Unit> =
-    combine(
+    combine<Any, Unit>(
       NotificationButtonProfile.entries.flatMap { profile ->
         val slots = playerPreferences.notificationButtons(profile)
         listOf(slots.left.changes(), slots.right.changes())

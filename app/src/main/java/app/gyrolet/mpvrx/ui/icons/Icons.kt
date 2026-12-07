@@ -493,8 +493,6 @@ object Icons {
 
     @DrawableRes val Speed2x = MaterialSymbolsR.drawable.materialsymbols_ic_speed_2x_rounded_filled
 
-    @DrawableRes val CustomButton = MaterialSymbolsR.drawable.materialsymbols_ic_smart_button_rounded_filled
-
     @DrawableRes val Previous = MaterialSymbolsR.drawable.materialsymbols_ic_skip_previous_rounded_filled
 
     @DrawableRes val Play = MaterialSymbolsR.drawable.materialsymbols_ic_play_arrow_rounded_filled

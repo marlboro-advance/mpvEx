@@ -44,7 +44,6 @@ internal val NotificationButton.labelRes: Int
       NotificationButton.PreviousChapter -> R.string.audiobook_previous_chapter
       NotificationButton.NextChapter -> R.string.audiobook_next_chapter
       NotificationButton.Speed -> R.string.notification_button_speed
-      NotificationButton.CustomButton -> R.string.notification_button_custom
     }
 
 /** The icon a button rests on, for previews. The notification itself shows the current state. */
@@ -60,7 +59,6 @@ internal fun NotificationButton.previewIcon(seekSeconds: Int): Int? =
     NotificationButton.PreviousChapter -> Icons.Platform.PreviousChapter
     NotificationButton.NextChapter -> Icons.Platform.NextChapter
     NotificationButton.Speed -> Icons.Platform.Speed1x
-    NotificationButton.CustomButton -> Icons.Platform.CustomButton
   }
 
 @DrawableRes

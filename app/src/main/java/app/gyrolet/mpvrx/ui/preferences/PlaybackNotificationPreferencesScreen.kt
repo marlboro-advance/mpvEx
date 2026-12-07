@@ -59,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.preferences.NotificationButton
-import app.gyrolet.mpvrx.preferences.NotificationButtonChoice
 import app.gyrolet.mpvrx.preferences.NotificationButtonProfile
 import app.gyrolet.mpvrx.preferences.NotificationSeekSteps
 import app.gyrolet.mpvrx.preferences.PlaybackNotificationMode
@@ -100,15 +99,8 @@ object PlaybackNotificationPreferencesScreen : ScrollableSettingsScreen {
     val right by slots.right.collectAsState()
     val storedSeekSeconds by preferences.notificationSeekSeconds.collectAsState()
     val seekSeconds = notificationSeekStep(storedSeekSeconds)
-    val customButtonsJson by preferences.customButtons.collectAsState()
-    val customButtons =
-      remember(customButtonsJson) { savedCustomButtons(customButtonsJson).filter { it.canBePressed } }
     // The side whose picker is open: true for the left button, false for the right one.
     var choosingLeft by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var choosingCustomLeft by rememberSaveable { mutableStateOf<Boolean?>(null) }
-
-    fun customButtonTitle(choice: NotificationButtonChoice): String? =
-      customButtons.firstOrNull { it.id == choice.customButtonId }?.title
 
     Scaffold(
       contentWindowInsets = settingsContentWindowInsets(),
@@ -212,15 +204,14 @@ object PlaybackNotificationPreferencesScreen : ScrollableSettingsScreen {
         }
         item(key = "preview") {
           SettingsCard(index = 1) {
-            NotificationPreview(profile, left.button, right.button, seekSeconds, hidden = !mode.shows(profile))
+            NotificationPreview(profile, left, right, seekSeconds, hidden = !mode.shows(profile))
           }
         }
         item(key = "left") {
           SettingsCard(index = 2) {
             SideButtonRow(
               title = stringResource(R.string.pref_notification_buttons_left),
-              choice = left,
-              customButtonTitle = customButtonTitle(left),
+              button = left,
               seekSeconds = seekSeconds,
               onChange = { choosingLeft = true },
               modifier = Modifier.settingsSearchTarget(R.string.pref_notification_buttons_left),
@@ -231,8 +222,7 @@ object PlaybackNotificationPreferencesScreen : ScrollableSettingsScreen {
           SettingsCard(index = 3) {
             SideButtonRow(
               title = stringResource(R.string.pref_notification_buttons_right),
-              choice = right,
-              customButtonTitle = customButtonTitle(right),
+              button = right,
               seekSeconds = seekSeconds,
               onChange = { choosingLeft = false },
               modifier = Modifier.settingsSearchTarget(R.string.pref_notification_buttons_right),
@@ -277,7 +267,7 @@ object PlaybackNotificationPreferencesScreen : ScrollableSettingsScreen {
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            if (left.button != NotificationButton.Close && right.button != NotificationButton.Close) {
+            if (left != NotificationButton.Close && right != NotificationButton.Close) {
               Text(
                 stringResource(R.string.pref_notification_buttons_no_close),
                 style = MaterialTheme.typography.bodySmall,
@@ -315,59 +305,14 @@ object PlaybackNotificationPreferencesScreen : ScrollableSettingsScreen {
       ) {
         Column(Modifier.selectableGroup()) {
           profile.buttons.forEach { button ->
-            val custom = button == NotificationButton.CustomButton
             PickerRow(
-              selected = button == current.button,
-              enabled = !custom || customButtons.isNotEmpty(),
+              selected = button == current,
               icon = button.previewIcon(seekSeconds),
               label = stringResource(button.labelRes),
-              supporting =
-                when {
-                  !custom -> null
-                  customButtons.isEmpty() -> stringResource(R.string.pref_notification_buttons_no_custom)
-                  current.button == NotificationButton.CustomButton -> customButtonTitle(current)
-                  else -> null
-                },
               onClick = {
                 choosingLeft = null
-                if (custom) {
-                  choosingCustomLeft = isLeft
-                } else if (button != current.button) {
-                  preference.set(NotificationButtonChoice(button))
-                  haptics.selection(true)
-                }
-              },
-            )
-          }
-        }
-      }
-    }
-
-    choosingCustomLeft?.let { isLeft ->
-      val preference = if (isLeft) slots.left else slots.right
-      val current = if (isLeft) left else right
-      AppPickerSheet(
-        onDismissRequest = { choosingCustomLeft = null },
-        title = stringResource(R.string.pref_notification_buttons_choose_custom),
-        actions = {
-          TextButton(onClick = { choosingCustomLeft = null }) {
-            Text(stringResource(R.string.generic_cancel))
-          }
-        },
-      ) {
-        Column(Modifier.selectableGroup()) {
-          customButtons.forEach { button ->
-            val selected = current.button == NotificationButton.CustomButton && current.customButtonId == button.id
-            PickerRow(
-              selected = selected,
-              enabled = true,
-              icon = Icons.Platform.CustomButton,
-              label = button.title,
-              supporting = null,
-              onClick = {
-                choosingCustomLeft = null
-                if (!selected) {
-                  preference.set(NotificationButtonChoice(NotificationButton.CustomButton, button.id))
+                if (button != current) {
+                  preference.set(button)
                   haptics.selection(true)
                 }
               },
@@ -495,28 +440,21 @@ private const val HIDDEN_PREVIEW_ALPHA = 0.38f
 @Composable
 private fun SideButtonRow(
   title: String,
-  choice: NotificationButtonChoice,
-  customButtonTitle: String?,
+  button: NotificationButton,
   seekSeconds: Int,
   onChange: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val value =
-    if (choice.button == NotificationButton.CustomButton) {
-      customButtonTitle ?: stringResource(R.string.pref_notification_buttons_choose_custom)
-    } else {
-      stringResource(choice.button.labelRes)
-    }
   Row(
     modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    SideButtonBadge(choice.button.previewIcon(seekSeconds))
+    SideButtonBadge(button.previewIcon(seekSeconds))
     Column(Modifier.weight(1f)) {
       Text(title, style = MaterialTheme.typography.titleMedium)
       Text(
-        value,
+        stringResource(button.labelRes),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,
@@ -556,38 +494,25 @@ private fun SideButtonBadge(
 @Composable
 private fun PickerRow(
   selected: Boolean,
-  enabled: Boolean,
   @DrawableRes icon: Int?,
   label: String,
-  supporting: String?,
   onClick: () -> Unit,
 ) {
-  val contentColor =
-    if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
-        .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
         .heightIn(min = 56.dp)
         .padding(vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    RadioButton(selected = selected, onClick = null, enabled = enabled)
+    RadioButton(selected = selected, onClick = null)
     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-      if (icon != null) PlatformIcon(icon, contentColor)
+      if (icon != null) PlatformIcon(icon, MaterialTheme.colorScheme.onSurface)
     }
-    Column(Modifier.weight(1f)) {
-      Text(label, color = contentColor)
-      if (supporting != null) {
-        Text(
-          supporting,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
+    Text(label, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
   }
 }
 

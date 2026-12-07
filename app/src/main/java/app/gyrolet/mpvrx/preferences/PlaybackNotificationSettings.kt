@@ -11,6 +11,7 @@ package app.gyrolet.mpvrx.preferences
 
 import app.gyrolet.mpvrx.preferences.preference.Preference
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
+import app.gyrolet.mpvrx.preferences.preference.getEnum
 
 /**
  * The media that shows the playback notification. Android still needs a notification while the
@@ -44,7 +45,6 @@ enum class NotificationButton {
   PreviousChapter,
   NextChapter,
   Speed,
-  CustomButton,
 }
 
 /** The kinds of media that keep their own pair of notification buttons. */
@@ -59,52 +59,20 @@ enum class NotificationButtonProfile {
     get() = NotificationButton.entries.filter { this != Audiobook || it != NotificationButton.RepeatShuffle }
 }
 
-/** One side's button. [customButtonId] names the user's custom button for [NotificationButton.CustomButton]. */
-data class NotificationButtonChoice(
-  val button: NotificationButton,
-  val customButtonId: String = "",
-) {
-  internal fun serialize(): String =
-    if (button == NotificationButton.CustomButton) "${button.name}$SEPARATOR$customButtonId" else button.name
-
-  internal companion object {
-    private const val SEPARATOR = ':'
-
-    fun parse(
-      text: String,
-      default: NotificationButtonChoice,
-    ): NotificationButtonChoice {
-      val name = text.substringBefore(SEPARATOR)
-      val button = NotificationButton.entries.firstOrNull { it.name == name } ?: return default
-      val customButtonId = if (button == NotificationButton.CustomButton) text.substringAfter(SEPARATOR, "") else ""
-      return NotificationButtonChoice(button, customButtonId)
-    }
-  }
-}
-
 class NotificationButtonSlots internal constructor(
-  val left: Preference<NotificationButtonChoice>,
-  val right: Preference<NotificationButtonChoice>,
+  val left: Preference<NotificationButton>,
+  val right: Preference<NotificationButton>,
 )
 
+// A button saved that no longer exists, such as the former custom button, reads as the default.
 internal fun PreferenceStore.getNotificationButtonSlots(
   profile: String,
   left: NotificationButton,
   right: NotificationButton,
 ) = NotificationButtonSlots(
-  left = getNotificationButton("notification_buttons_${profile}_left", left),
-  right = getNotificationButton("notification_buttons_${profile}_right", right),
+  left = getEnum("notification_buttons_${profile}_left", left),
+  right = getEnum("notification_buttons_${profile}_right", right),
 )
-
-private fun PreferenceStore.getNotificationButton(
-  key: String,
-  default: NotificationButton,
-): Preference<NotificationButtonChoice> {
-  val defaultChoice = NotificationButtonChoice(default)
-  return getObject(key, defaultChoice, NotificationButtonChoice::serialize) { text ->
-    NotificationButtonChoice.parse(text, defaultChoice)
-  }
-}
 
 /** The steps the notification's rewind and forward buttons offer, in seconds. */
 val NotificationSeekSteps = listOf(5, 10, 15, 30)

@@ -138,18 +138,6 @@ data class CustomButtonSlots(
   val slots: List<CustomButton?> = List(8) { null },
 )
 
-private val customButtonsJson = Json { ignoreUnknownKeys = true }
-
-/** The saved custom buttons in slot order, read from the slot format or the older plain list. */
-internal fun savedCustomButtons(json: String): List<CustomButton> =
-  runCatching { customButtonsJson.decodeFromString<CustomButtonSlots>(json).slots.filterNotNull() }
-    .recoverCatching { customButtonsJson.decodeFromString<List<CustomButton>>(json) }
-    .getOrDefault(emptyList())
-
-/** Whether the player registers a tap handler for this button, so controls outside it can press it too. */
-internal val CustomButton.canBePressed: Boolean
-  get() = enabled && title.isNotBlank() && content.isNotBlank()
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Screen
 // ─────────────────────────────────────────────────────────────────────────────

@@ -1323,7 +1323,6 @@ object SearchablePreferences {
               "speed",
               "favorite",
               "chapter",
-              "custom",
               "close",
             ),
           category = "Player",

@@ -772,7 +772,6 @@
   <string name="notification_button_forward">Forward</string>
   <string name="notification_button_speed">Playback speed</string>
   <string name="notification_button_speed_value">Playback speed %1$s×</string>
-  <string name="notification_button_custom">Custom button</string>
   <string name="notification_quiet_channel_name">Silent background playback</string>
   <string name="notification_quiet_channel_description">Shown instead of the playback notification you turned off in mpvRx while media plays in the background. Turn it off here to hide it.</string>
   <string name="notification_quiet_title">Playing in the background</string>
@@ -795,8 +794,6 @@
   <string name="pref_notification_buttons_right">Right button</string>
   <string name="pref_notification_buttons_choose_left">Use the left button for</string>
   <string name="pref_notification_buttons_choose_right">Use the right button for</string>
-  <string name="pref_notification_buttons_choose_custom">Choose a custom button</string>
-  <string name="pref_notification_buttons_no_custom">Create one first in Advanced › Custom buttons</string>
   <string name="pref_notification_buttons_seek_step">Rewind and forward step</string>
   <string name="pref_notification_buttons_seconds">%1$d s</string>
   <string name="pref_notification_buttons_no_close">Without a Close button, stop background playback from the app.</string>
