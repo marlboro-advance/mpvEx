@@ -5162,18 +5162,11 @@ class PlayerActivity :
     if (isAdvancingAtEof) return
     // Enabling background playback while watching does not transfer EOF ownership to the service.
     if (!MediaPlaybackService.activityForeground) return
-    // A dropped network stream can drain the demuxer and flip eof-reached mid-file. Only a
-    // position at (or within a couple of seconds of) the known duration, or of where the song's
-    // crossfade into the next one starts, is a real end.
     // The ViewModel copy of time-pos lags a seek that lands straight on EOF; eof-reached will not
     // fire again, so also read the session value mpv's event thread has already published.
     val durationSecs = viewModel.duration ?: 0
     val positionSecs = maxOf(viewModel.pos ?: 0, PlaybackSession.propInt["time-pos"].value ?: 0)
-    if (durationSecs > 0 &&
-      positionSecs < durationSecs - PlaybackSession.endOfFileSlackSeconds(durationSecs.toDouble())
-    ) {
-      return
-    }
+    if (!PlaybackSession.isAtFileEnd(durationSecs.toDouble(), positionSecs.toDouble())) return
     if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
 
     if (PlaybackSession.handleSleepTimerEndOfSong(PlaybackSession.state.value.generation)) return

@@ -158,7 +158,8 @@ object PlaybackSession : MPVLib.EventObserver {
   private const val SKIP_SILENCE_LABEL = "mpvrx-skipsilence"
 
   // mpvlib's skipsilence filter shortens silence the way ExoPlayer's skip silence does.
-  private const val SKIP_SILENCE_FILTER = "@mpvrx-skipsilence:skipsilence"
+  private const val SKIP_SILENCE_NAME = "skipsilence"
+  private const val SKIP_SILENCE_FILTER = "@$SKIP_SILENCE_LABEL:$SKIP_SILENCE_NAME"
   private const val CROSSFADE_OPTION = "audio-crossfade"
   private const val CROSSFADE_NEXT_OPTION = "audio-crossfade-next"
 
@@ -2622,7 +2623,7 @@ object PlaybackSession : MPVLib.EventObserver {
       if (current.phase != PlaybackPhase.LOADING &&
         MPVLib.getPropertyBoolean("eof-reached") == true &&
         MPVLib.getPropertyDouble("duration")?.let { duration ->
-          duration > 0 && (MPVLib.getPropertyDouble("time-pos") ?: 0.0) >= duration - endOfFileSlackSeconds(duration)
+          duration > 0 && isAtFileEnd(duration, MPVLib.getPropertyDouble("time-pos") ?: 0.0)
         } == true
       ) {
         sleepTimerEofGeneration = current.generation
@@ -2755,7 +2756,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
     val duration = MPVLib.getPropertyDouble("duration")?.takeIf { it.isFinite() && it > 0.0 } ?: return
     val position = MPVLib.getPropertyDouble("time-pos")?.takeIf { it.isFinite() } ?: return
-    if (position < duration - endOfFileSlackSeconds(duration)) return
+    if (!isAtFileEnd(duration, position)) return
     MPVLib.command(*prepareSeekCommandLocked(arrayOf("seek", "0", "absolute+exact")))
   }
 
@@ -2942,12 +2943,29 @@ object PlaybackSession : MPVLib.EventObserver {
     return next.audiobook == null && next.isDefinitelyAudioOnly() && !next.requiresTorrentResolution()
   }
 
-  /**
-   * How long before its duration a song may report eof-reached and still have ended: a song that
-   * crossfades into the next one ends where its crossfade starts.
-   */
-  fun endOfFileSlackSeconds(duration: Double): Double =
-    END_OF_FILE_SLACK_SECONDS + if (crossfadeIntoNextLoad) minOf(crossfadeSeconds, duration / 2) else 0.0
+  internal fun isAtFileEnd(
+    duration: Double,
+    position: Double,
+  ): Boolean {
+    val crossfadeSlack = if (crossfadeIntoNextLoad) minOf(crossfadeSeconds, duration / 2) else 0.0
+    val endThreshold = duration - END_OF_FILE_SLACK_SECONDS - crossfadeSlack
+    if (duration <= 0.0 || position >= endThreshold) return true
+
+    return withReadyCore(false) {
+      if (MPVLib.getPropertyBoolean("eof-reached") != true) return@withReadyCore false
+      val filters = MPVLib.getPropertyNode("af")?.asArray()
+      val skippingSilence =
+        filters?.any { it["name"]?.asString() == SKIP_SILENCE_NAME && it["enabled"]?.asBoolean() == true } == true
+      if (!skippingSilence) return@withReadyCore false
+
+      // The demuxer may have finished while the audible clock is still before a skipped
+      // stretch. For streams, still require that the reader made it to the end of the track.
+      val cache = MPVLib.getPropertyNode("demuxer-cache-state") ?: return@withReadyCore false
+      if (cache["eof"]?.asBoolean() != true) return@withReadyCore false
+      val readerPosition = cache["reader-pts"]?.asDouble()
+      readerPosition?.let { it >= endThreshold } ?: !activeFileUsesNetworkLocked()
+    }
+  }
 
   /** Keeps mpvlib's skipsilence filter first in the chain while skip silence is on. */
   private fun applySkipSilenceLocked() {
