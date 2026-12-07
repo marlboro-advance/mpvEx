@@ -345,7 +345,6 @@ internal fun SeekbarWithTimers(
   // A live broadcast has no meaningful end, so the duration timer becomes a LIVE badge.
   isLive: Boolean = false,
   centerContent: @Composable () -> Unit = {},
-  aboveTimers: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val clickEvent = LocalPlayerButtonsClickEvent.current
@@ -426,11 +425,6 @@ internal fun SeekbarWithTimers(
         modifier = Modifier.fillMaxWidth().height(if (showWavyVisualizer) 64.dp else 44.dp),
       )
 
-      if (aboveTimers != null) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-          aboveTimers()
-        }
-      }
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,

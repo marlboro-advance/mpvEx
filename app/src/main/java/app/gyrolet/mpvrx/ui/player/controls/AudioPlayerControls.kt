@@ -67,7 +67,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -119,6 +118,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -191,6 +191,7 @@ import app.gyrolet.mpvrx.ui.player.RepeatMode
 import app.gyrolet.mpvrx.ui.player.Sheets
 import app.gyrolet.mpvrx.ui.player.controls.components.AbLoopIcon
 import app.gyrolet.mpvrx.ui.player.controls.components.BestPartButton
+import app.gyrolet.mpvrx.ui.player.controls.components.BestPartMetadataStack
 import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.MiniAudioVisualizer
 import app.gyrolet.mpvrx.ui.player.controls.components.SeekbarWithTimers
@@ -962,6 +963,28 @@ private fun Modifier.artworkHeaderVignette(
     }
   }
 
+private fun Modifier.landscapeArtworkVignette(
+  shadeColor: Color,
+  topInset: Dp,
+): Modifier =
+  drawWithCache {
+    val fadeHeight = minOf((topInset + 60.dp).toPx(), size.height * 0.30f)
+    if (fadeHeight <= 0f) return@drawWithCache onDrawWithContent { drawContent() }
+    val shade =
+      Brush.verticalGradient(
+        0f to shadeColor.copy(alpha = 0.66f),
+        0.28f to shadeColor.copy(alpha = 0.52f),
+        0.56f to shadeColor.copy(alpha = 0.22f),
+        0.84f to shadeColor.copy(alpha = 0.045f),
+        1f to shadeColor.copy(alpha = 0f),
+        endY = fadeHeight,
+      )
+    onDrawWithContent {
+      drawContent()
+      drawRect(shade, size = Size(size.width, fadeHeight))
+    }
+  }
+
 @Composable
 private fun ImmersiveArtworkBackground(
   bitmap: Bitmap?,
@@ -971,6 +994,7 @@ private fun ImmersiveArtworkBackground(
   remoteMotionQuery: MotionArtworkQuery?,
   isPlaying: Boolean,
   landscape: Boolean,
+  artworkTopShade: Modifier,
   swipeOffset: androidx.compose.runtime.State<Float>,
   previousBitmap: Bitmap?,
   previousArtworkUrl: String?,
@@ -1020,7 +1044,7 @@ private fun ImmersiveArtworkBackground(
             drawContent()
             drawRect(artworkMask, blendMode = BlendMode.DstIn)
           }
-        },
+        }.then(artworkTopShade),
     ) {
       if (direction > 0 && hasPrevious) {
         Box(
@@ -1515,25 +1539,28 @@ fun AudioPlayerControls(
     if (flushInPlaceLyrics) Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp) else Modifier
   // Visibility-independent insets keep the layout still while bars re-dispatch on resume.
   val stableInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+  val hasArtwork =
+    albumArtBitmap != null ||
+      !currentArtworkUri.isNullOrBlank() ||
+      currentAudioPresentation?.motionArtwork != null ||
+      currentAudioPresentation?.folderMotionArtworkUri != null ||
+      motionQuery != null
   val showImmersiveArtwork =
-    !useDualPane &&
-      immersiveArtworkEnabled &&
-      !showVisualizer &&
-      !showInPlaceLyrics &&
-      (
-        albumArtBitmap != null ||
-          !currentArtworkUri.isNullOrBlank() ||
-          currentAudioPresentation?.motionArtwork != null ||
-          currentAudioPresentation?.folderMotionArtworkUri != null ||
-          motionQuery != null
-      )
+    !useDualPane && immersiveArtworkEnabled && !showVisualizer && !showInPlaceLyrics && hasArtwork
   val darkMode by appearancePreferences.darkMode.collectAsState()
   val systemDark = isSystemInDarkTheme()
-  val useLightImmersiveHeaderContent =
-    !showImmersiveArtwork ||
-      darkMode == DarkMode.Dark ||
-      (darkMode == DarkMode.System && systemDark)
-  val immersiveHeaderContentColor = if (useLightImmersiveHeaderContent) Color.White else Color.Black
+  val useLightHeaderContent = darkMode == DarkMode.Dark || (darkMode == DarkMode.System && systemDark)
+  val immersiveHeaderContentColor = if (useLightHeaderContent) Color.White else Color.Black
+  val headerShadeColor = if (useLightHeaderContent) Color.Black else Color.White
+  val topInset = with(LocalDensity.current) { stableInsets.getTop(this).toDp() }
+  val landscapeTopShade =
+    remember(isPortrait, useDualPane, topInset, headerShadeColor) {
+      if (!isPortrait && !useDualPane && topInset > 0.dp) {
+        Modifier.landscapeArtworkVignette(headerShadeColor, topInset)
+      } else {
+        Modifier
+      }
+    }
   val immersiveSurfaceTarget =
     if (showImmersiveArtwork) {
       Color(ColorUtils.blendARGB(colorScheme.surface.toArgb(), artworkPalette.primary, 0.10f))
@@ -1637,6 +1664,7 @@ fun AudioPlayerControls(
         remoteMotionQuery = motionQuery?.takeIf { activeCoverOverride == null },
         isPlaying = isPlaying,
         landscape = !isPortrait,
+        artworkTopShade = landscapeTopShade,
         swipeOffset = animatableOffsetX.asState(),
         previousBitmap = swipePrevCoverBitmap,
         previousArtworkUrl =
@@ -1652,24 +1680,22 @@ fun AudioPlayerControls(
         hasNext = nextItem != null,
       )
     }
-    if (showImmersiveArtwork) {
-      val topInset = with(LocalDensity.current) { stableInsets.getTop(this).toDp() }
+    if (isPortrait && showImmersiveArtwork) {
       val protectedHeight = topInset + 54.dp
-      val vignetteHeight = protectedHeight + if (isPortrait) 112.dp else 72.dp
+      val vignetteHeight = protectedHeight + 112.dp
       val fadeStart = protectedHeight / vignetteHeight
-      val shadeColor = if (useLightImmersiveHeaderContent) Color.Black else Color.White
       val vignette =
-        remember(shadeColor, fadeStart) {
+        remember(headerShadeColor, fadeStart) {
           Brush.verticalGradient(
-            0f to shadeColor.copy(alpha = 0.78f),
-            fadeStart to shadeColor.copy(alpha = 0.68f),
-            (fadeStart + (1f - fadeStart) * 0.5f) to shadeColor.copy(alpha = 0.24f),
-            1f to shadeColor.copy(alpha = 0f),
+            0f to headerShadeColor.copy(alpha = 0.78f),
+            fadeStart to headerShadeColor.copy(alpha = 0.68f),
+            (fadeStart + (1f - fadeStart) * 0.5f) to headerShadeColor.copy(alpha = 0.24f),
+            1f to headerShadeColor.copy(alpha = 0f),
           )
         }
       Box(Modifier.fillMaxWidth().height(vignetteHeight).background(vignette))
-    } else if (!showVisualizer && !showInPlaceLyrics) {
-      val headerFadeHeight = with(LocalDensity.current) { stableInsets.getTop(this).toDp() } + 144.dp
+    } else if (isPortrait && !showVisualizer && !showInPlaceLyrics) {
+      val headerFadeHeight = topInset + 144.dp
       Box(
         Modifier
           .fillMaxWidth()
@@ -1741,9 +1767,12 @@ fun AudioPlayerControls(
           musicSeekable == true && bestPartDurationMs >= BEST_PART_MIN_DURATION_MS &&
           (playbackState.phase == PlaybackPhase.READY || playbackState.phase == PlaybackPhase.BACKGROUND) &&
           (abLoopA == null || abLoopB == null)
-      val bestPartAction = @Composable {
-        BestPartButton(viewModel, playbackState.generation, bestPartDurationMs)
-      }
+      val bestPartAction: (@Composable () -> Unit)? =
+        if (showBestPart) {
+          { BestPartButton(viewModel, playbackState.generation, bestPartDurationMs) }
+        } else {
+          null
+        }
       val headerBar = @Composable {
         Box(modifier = Modifier.fillMaxWidth()) {
           ReactiveIconButton(
@@ -1788,58 +1817,53 @@ fun AudioPlayerControls(
             } else {
               MaterialTheme.colorScheme.onSurfaceVariant
             }
-          Column(
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = audioHeaderSize + 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-          ) {
-            if (isCompactLandscape && !isShortLandscape && showBestPart) bestPartAction()
-            if (isCompactLandscape && audioFormatInfo != null && audioFormatInfo.codecBadge.asset != null) {
-              Row(
-                modifier = Modifier.clickable { onOpenSheet(Sheets.AudioProperties) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-              ) {
-                FormatBadge(
-                  badge = audioFormatInfo.codecBadge,
-                  logoHeight = 14.dp,
-                  foreground = headerTextColor,
-                  darkBackground =
-                    if (showImmersiveArtwork) {
-                      immersiveHeaderContentColor.luminance() >= 0.45f
-                    } else {
-                      MaterialTheme.colorScheme.surface.luminance() < 0.45f
-                    },
-                )
-                if (audioFormatInfo.quality != AudioQuality.Unknown) {
-                  Text(
-                    text = "· $qualityLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = headerTextColor,
-                    letterSpacing = 1.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-              }
-            } else {
-              Text(
-                text =
-                  if (isCompactLandscape && audioFormatInfo != null) {
-                    "${audioFormatInfo.codecLabel} · $qualityLabel"
+          val headerTextModifier = Modifier.align(Alignment.Center).padding(horizontal = audioHeaderSize + 4.dp)
+          if (isCompactLandscape && audioFormatInfo != null && audioFormatInfo.codecBadge.asset != null) {
+            Row(
+              modifier = headerTextModifier.clickable { onOpenSheet(Sheets.AudioProperties) },
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              FormatBadge(
+                badge = audioFormatInfo.codecBadge,
+                logoHeight = 14.dp,
+                foreground = headerTextColor,
+                darkBackground =
+                  if (showImmersiveArtwork) {
+                    immersiveHeaderContentColor.luminance() >= 0.45f
                   } else {
-                    stringResource(R.string.ui_now_playing)
-                  },
-                style = MaterialTheme.typography.labelSmall,
-                color = headerTextColor,
-                letterSpacing = 2.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier =
-                  Modifier.clickable(enabled = isCompactLandscape && audioFormatInfo != null) {
-                    onOpenSheet(Sheets.AudioProperties)
+                    MaterialTheme.colorScheme.surface.luminance() < 0.45f
                   },
               )
+              if (audioFormatInfo.quality != AudioQuality.Unknown) {
+                Text(
+                  text = "· $qualityLabel",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = headerTextColor,
+                  letterSpacing = 1.5.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
+          } else {
+            Text(
+              text =
+                if (isCompactLandscape && audioFormatInfo != null) {
+                  "${audioFormatInfo.codecLabel} · $qualityLabel"
+                } else {
+                  stringResource(R.string.ui_now_playing)
+                },
+              style = MaterialTheme.typography.labelSmall,
+              color = headerTextColor,
+              letterSpacing = 2.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier =
+                headerTextModifier.clickable(enabled = isCompactLandscape && audioFormatInfo != null) {
+                  onOpenSheet(Sheets.AudioProperties)
+                },
+            )
           }
 
           Row(
@@ -1960,6 +1984,8 @@ fun AudioPlayerControls(
                   } else {
                     Modifier.fillMaxSize()
                   }
+                val coverTopShade =
+                  if (isPortrait) Modifier.artworkHeaderVignette(immersiveSurfaceColor, 120.dp) else Modifier
                 val density = LocalDensity.current
                 val gap = with(density) { 24.dp.toPx() }
                 val swipeWidth = if (showImmersiveArtwork) immersiveViewportWidthPx else containerWidthPx
@@ -1986,6 +2012,8 @@ fun AudioPlayerControls(
                         } else {
                           1f
                         },
+                      ).then(
+                        if (!showImmersiveArtwork && hasArtwork) landscapeTopShade else Modifier,
                       ).pointerInput(
                         viewModel,
                         showVisualizer,
@@ -2096,7 +2124,7 @@ fun AudioPlayerControls(
                             it.isNotBlank() && !isLocalArtworkSource(prevItem.originalUri)
                           },
                         contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier.artworkHeaderVignette(immersiveSurfaceColor, 120.dp),
+                        modifier = coverTopShade,
                       )
                     }
                   }
@@ -2119,7 +2147,7 @@ fun AudioPlayerControls(
                             it.isNotBlank() && !isLocalArtworkSource(nextItem.originalUri)
                           },
                         contentScale = if (isAudiobook) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier.artworkHeaderVignette(immersiveSurfaceColor, 120.dp),
+                        modifier = coverTopShade,
                       )
                     }
                   }
@@ -2154,7 +2182,7 @@ fun AudioPlayerControls(
                             motionQuery?.takeIf {
                               activeCoverOverride == null && !showVisualizer && !showInPlaceLyrics
                             },
-                          modifier = Modifier.artworkHeaderVignette(immersiveSurfaceColor, 120.dp),
+                          modifier = coverTopShade,
                         )
                       }
 
@@ -2886,7 +2914,6 @@ fun AudioPlayerControls(
             loopEnd = abLoopB?.toFloat()?.plus(bookOffset),
             isPortrait = !isCompactLandscape,
             applyHorizontalPadding = false,
-            aboveTimers = bestPartAction.takeIf { showBestPart && !isCompactLandscape },
             centerContent = {
               Box(Modifier.height(28.dp).widthIn(max = 200.dp), contentAlignment = Alignment.Center) {
                 audioFormatInfo?.let { format ->
@@ -3283,6 +3310,14 @@ fun AudioPlayerControls(
         }
       }
 
+      val metadataWithBestPartView = @Composable {
+        if (bestPartAction != null) {
+          BestPartMetadataStack(bestPart = bestPartAction, metadata = trackMetadataView)
+        } else {
+          trackMetadataView()
+        }
+      }
+
       if (useDualPane) {
         Row(
           modifier = Modifier.fillMaxSize(),
@@ -3335,7 +3370,7 @@ fun AudioPlayerControls(
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Spacer(modifier = Modifier.height(4.dp))
-              trackMetadataView()
+              metadataWithBestPartView()
               if (tabletDualPaneTab != 1) {
                 Spacer(modifier = Modifier.height(4.dp))
                 currentLyricStripView()
@@ -3446,7 +3481,7 @@ fun AudioPlayerControls(
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Spacer(modifier = Modifier.height(4.dp))
-              trackMetadataView()
+              metadataWithBestPartView()
               if (!showInPlaceLyrics) {
                 Spacer(modifier = Modifier.height(6.dp))
                 currentLyricStripView()
@@ -3490,18 +3525,25 @@ fun AudioPlayerControls(
           ) {
             // Rows keep their natural, content-independent heights and share the spare height evenly;
             // only the text rows may shrink when the window is too short.
-            Box(Modifier.fillMaxWidth().heightIn(min = audioHeaderSize), contentAlignment = Alignment.Center) {
-              headerBar()
-            }
-            Box(Modifier.weight(1f, fill = false).fillMaxWidth()) { trackMetadataView() }
-            if (!isShortLandscape) {
+            Box(Modifier.fillMaxWidth().height(audioHeaderSize), contentAlignment = Alignment.Center) { headerBar() }
+            val landscapeLyricPreview = @Composable {
               Box(
-                Modifier
-                  .weight(0.4f, fill = false)
-                  .fillMaxWidth()
-                  .height(with(LocalDensity.current) { 36.sp.toDp() }),
+                Modifier.fillMaxWidth().height(with(LocalDensity.current) { 36.sp.toDp() }),
                 contentAlignment = Alignment.CenterStart,
               ) { currentLyricStripView() }
+            }
+            if (bestPartAction != null) {
+              BestPartMetadataStack(
+                bestPart = bestPartAction,
+                modifier = Modifier.weight(1f, fill = false),
+                lyricsPreview = landscapeLyricPreview.takeUnless { isShortLandscape },
+                metadata = trackMetadataView,
+              )
+            } else {
+              Box(Modifier.weight(1f, fill = false).fillMaxWidth()) { trackMetadataView() }
+              if (!isShortLandscape) {
+                Box(Modifier.weight(0.4f, fill = false)) { landscapeLyricPreview() }
+              }
             }
             seekbarView()
             playbackControlsRow()
