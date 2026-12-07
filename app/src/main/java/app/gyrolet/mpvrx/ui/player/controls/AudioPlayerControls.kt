@@ -166,7 +166,6 @@ import app.gyrolet.mpvrx.preferences.LyricsTranslationDisplayMode
 import app.gyrolet.mpvrx.preferences.PlayerButton
 import app.gyrolet.mpvrx.preferences.PlayerPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.components.AudioFormatArtworkBadge
 import app.gyrolet.mpvrx.presentation.components.RemoteImage
 import app.gyrolet.mpvrx.ui.browser.dialogs.AddToPlaylistDialog
 import app.gyrolet.mpvrx.ui.browser.dialogs.toPlaylistCandidates
@@ -190,8 +189,7 @@ import app.gyrolet.mpvrx.ui.player.PlayerViewModel
 import app.gyrolet.mpvrx.ui.player.RepeatMode
 import app.gyrolet.mpvrx.ui.player.Sheets
 import app.gyrolet.mpvrx.ui.player.controls.components.AbLoopIcon
-import app.gyrolet.mpvrx.ui.player.controls.components.BestPartButton
-import app.gyrolet.mpvrx.ui.player.controls.components.BestPartMetadataStack
+import app.gyrolet.mpvrx.ui.player.controls.components.BestPartArtworkBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.FormatBadge
 import app.gyrolet.mpvrx.ui.player.controls.components.MiniAudioVisualizer
 import app.gyrolet.mpvrx.ui.player.controls.components.SeekbarWithTimers
@@ -1762,17 +1760,11 @@ fun AudioPlayerControls(
       val musicSeekable by PlaybackSession.propBoolean["seekable"].collectAsStateWithLifecycle()
       val isLiveMedia by viewModel.isLiveMedia.collectAsStateWithLifecycle()
       val bestPartDurationMs = if (currentDurSec.isFinite()) (currentDurSec * 1_000.0).toLong() else 0L
-      val showBestPart =
-        audioFormatInfo != null && currentItem != null && !isAudiobook && !isLiveMedia &&
+      val canJumpToBestPart =
+        currentItem != null && !isLiveMedia &&
           musicSeekable == true && bestPartDurationMs >= BEST_PART_MIN_DURATION_MS &&
           (playbackState.phase == PlaybackPhase.READY || playbackState.phase == PlaybackPhase.BACKGROUND) &&
           (abLoopA == null || abLoopB == null)
-      val bestPartAction: (@Composable () -> Unit)? =
-        if (showBestPart) {
-          { BestPartButton(viewModel, playbackState.generation, bestPartDurationMs) }
-        } else {
-          null
-        }
       val headerBar = @Composable {
         Box(modifier = Modifier.fillMaxWidth()) {
           ReactiveIconButton(
@@ -2187,9 +2179,13 @@ fun AudioPlayerControls(
                       }
 
                       if (isAudioOnly && !isAudiobook && activeCoverOverride == null) {
-                        AudioFormatArtworkBadge(
+                        BestPartArtworkBadge(
                           format = audioFormatInfo,
-                          modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                          viewModel = viewModel,
+                          generation = playbackState.generation,
+                          durationMs = bestPartDurationMs,
+                          enabled = canJumpToBestPart,
+                          modifier = Modifier.align(Alignment.BottomEnd),
                         )
                       }
                     }
@@ -3310,14 +3306,6 @@ fun AudioPlayerControls(
         }
       }
 
-      val metadataWithBestPartView = @Composable {
-        if (bestPartAction != null) {
-          BestPartMetadataStack(bestPart = bestPartAction, metadata = trackMetadataView)
-        } else {
-          trackMetadataView()
-        }
-      }
-
       if (useDualPane) {
         Row(
           modifier = Modifier.fillMaxSize(),
@@ -3370,7 +3358,7 @@ fun AudioPlayerControls(
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Spacer(modifier = Modifier.height(4.dp))
-              metadataWithBestPartView()
+              trackMetadataView()
               if (tabletDualPaneTab != 1) {
                 Spacer(modifier = Modifier.height(4.dp))
                 currentLyricStripView()
@@ -3481,7 +3469,7 @@ fun AudioPlayerControls(
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Spacer(modifier = Modifier.height(4.dp))
-              metadataWithBestPartView()
+              trackMetadataView()
               if (!showInPlaceLyrics) {
                 Spacer(modifier = Modifier.height(6.dp))
                 currentLyricStripView()
@@ -3526,24 +3514,15 @@ fun AudioPlayerControls(
             // Rows keep their natural, content-independent heights and share the spare height evenly;
             // only the text rows may shrink when the window is too short.
             Box(Modifier.fillMaxWidth().height(audioHeaderSize), contentAlignment = Alignment.Center) { headerBar() }
-            val landscapeLyricPreview = @Composable {
+            Box(Modifier.weight(1f, fill = false).fillMaxWidth()) { trackMetadataView() }
+            if (!isShortLandscape) {
               Box(
-                Modifier.fillMaxWidth().height(with(LocalDensity.current) { 36.sp.toDp() }),
+                Modifier
+                  .weight(0.4f, fill = false)
+                  .fillMaxWidth()
+                  .height(with(LocalDensity.current) { 36.sp.toDp() }),
                 contentAlignment = Alignment.CenterStart,
               ) { currentLyricStripView() }
-            }
-            if (bestPartAction != null) {
-              BestPartMetadataStack(
-                bestPart = bestPartAction,
-                modifier = Modifier.weight(1f, fill = false),
-                lyricsPreview = landscapeLyricPreview.takeUnless { isShortLandscape },
-                metadata = trackMetadataView,
-              )
-            } else {
-              Box(Modifier.weight(1f, fill = false).fillMaxWidth()) { trackMetadataView() }
-              if (!isShortLandscape) {
-                Box(Modifier.weight(0.4f, fill = false)) { landscapeLyricPreview() }
-              }
             }
             seekbarView()
             playbackControlsRow()

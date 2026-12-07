@@ -7,12 +7,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -33,6 +40,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.ui.player.AudioFormatInfo
+import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import org.koin.compose.koinInject
 
 private val audioLogoGold = Color(0xFFFFD166)
@@ -42,6 +50,9 @@ private val audioLogoSilver = Color(0xFFDCEBFF)
 internal fun AudioFormatArtworkBadge(
   format: AudioFormatInfo?,
   modifier: Modifier = Modifier,
+  onClick: (() -> Unit)? = null,
+  onClickLabel: String? = null,
+  isLoading: Boolean = false,
 ) {
   val logo = format?.artworkLogo ?: return
   val colorize by koinInject<AppearancePreferences>().colorizeMediaFormatBadges.collectAsState()
@@ -67,21 +78,38 @@ internal fun AudioFormatArtworkBadge(
     }
   val ink = if (colorize) audioLogoGold else MaterialTheme.colorScheme.onSurface
   val inkFilter = remember(ink) { ColorFilter.tint(ink) }
-  Image(
-    painter = logoPainter,
-    contentDescription = format.details(stringResource(format.quality.labelRes)),
-    contentScale = ContentScale.Fit,
-    colorFilter =
-      when {
-        logo.isMonochrome -> inkFilter
-        !colorize -> GrayscaleLogoFilter
-        else -> null
-      },
-    modifier =
-      modifier
-        .size(MediaBadgeLogoHeight * aspectRatio, MediaBadgeLogoHeight)
-        .then(if (sheenProgress != null) Modifier.silverLogoSweep(sheenProgress) else Modifier),
-  )
+  val actionModifier =
+    if (onClick != null) {
+      Modifier
+        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        .tvFocusHighlight(MaterialTheme.shapes.small, enabled = !isLoading)
+        .clickable(enabled = !isLoading, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+    } else {
+      Modifier
+    }
+  Box(modifier.then(actionModifier), contentAlignment = Alignment.BottomEnd) {
+    Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+      Image(
+        painter = logoPainter,
+        contentDescription = format.details(stringResource(format.quality.labelRes)),
+        contentScale = ContentScale.Fit,
+        alpha = if (isLoading) 0.35f else 1f,
+        colorFilter =
+          when {
+            logo.isMonochrome -> inkFilter
+            !colorize -> GrayscaleLogoFilter
+            else -> null
+          },
+        modifier =
+          Modifier
+            .size(MediaBadgeLogoHeight * aspectRatio, MediaBadgeLogoHeight)
+            .then(if (sheenProgress != null) Modifier.silverLogoSweep(sheenProgress) else Modifier),
+      )
+      if (isLoading) {
+        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = ink, strokeWidth = 2.dp)
+      }
+    }
+  }
 }
 
 private fun Modifier.silverLogoSweep(progress: State<Float>): Modifier =
