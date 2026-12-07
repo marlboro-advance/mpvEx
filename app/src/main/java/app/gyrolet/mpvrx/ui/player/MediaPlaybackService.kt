@@ -50,7 +50,6 @@ import androidx.media.utils.MediaConstants.SESSION_EXTRAS_KEY_SLOT_RESERVATION_S
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.data.lyrics.LyricsTranslationService
 import app.gyrolet.mpvrx.database.entities.PlaybackStateEntity
-import app.gyrolet.mpvrx.database.repository.PlaylistRepository
 import app.gyrolet.mpvrx.domain.playbackstate.repository.PlaybackStateRepository
 import app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository
 import app.gyrolet.mpvrx.domain.thumbnail.getArtwork
@@ -96,9 +95,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.lang.ref.WeakReference
@@ -386,7 +385,6 @@ class MediaPlaybackService :
   private val browserPreferences: BrowserPreferences by inject()
   private val thumbnailRepository: ThumbnailRepository by inject()
   private val gesturePreferences: GesturePreferences by inject()
-  private val playlistRepository: PlaylistRepository by inject()
   private val playbackStateRepository: PlaybackStateRepository by inject()
   private val torrentStreamingEngine: TorrentStreamingEngine by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
@@ -416,9 +414,20 @@ class MediaPlaybackService :
   private var activeQueueItemId: Long = MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()
   private var publishedQueueIndexes: Map<Long, Int> = emptyMap()
 
-  // Playlist state — mirrored from PlayerActivity so the notification intent can restore it
-  private var notificationIsAudio: Boolean = false
-  private var audioPresentationItemId: String? = null
+  // Playlist state — mirrored from PlayerActivity so the notification intent can restore it. Kept in
+  // a flow so the notification's favorite follows a change of how the same item plays.
+  private data class AudioPresentation(
+    val isAudio: Boolean = false,
+    val itemId: String? = null,
+  )
+
+  private val audioPresentation = MutableStateFlow(AudioPresentation())
+  private var notificationIsAudio: Boolean
+    get() = audioPresentation.value.isAudio
+    set(value) = audioPresentation.update { it.copy(isAudio = value) }
+  private var audioPresentationItemId: String?
+    get() = audioPresentation.value.itemId
+    set(value) = audioPresentation.update { it.copy(itemId = value) }
 
   @Volatile
   private var lastSessionUpdateTime = 0L
@@ -443,7 +452,7 @@ class MediaPlaybackService :
   private val transportIntents = java.util.concurrent.ConcurrentHashMap<String, PendingIntent>()
 
   // What the side buttons need beyond the session: usable custom buttons (id to title), chapter
-  // counts, and the current item's favorite state keyed by its path.
+  // counts, and the current item's favorite state keyed by its stable id.
   private var notificationCustomButtons: Map<String, String> = emptyMap()
   private var nativeChapterCount = 0
   private var audiobookChapterCount = 0
@@ -982,7 +991,7 @@ class MediaPlaybackService :
       ACTION_NOTIFICATION_NEXT -> playNextFromSession()
       ACTION_NOTIFICATION_SHUFFLE -> {
         if (canHandleTransportAction()) {
-          PlaybackSession.setShuffleEnabled(!PlaybackSession.queue.value.shuffleEnabled)
+          setShuffleFromControls(!PlaybackSession.queue.value.shuffleEnabled)
           refreshTransportControls()
         }
       }
@@ -1313,22 +1322,16 @@ class MediaPlaybackService :
     loadSessionArtwork(item)
   }
 
-  /** The favorite toggle of the home-screen widget and the notification. */
+  /** The favorite toggle of the home-screen widget and the notification, the same as the music player's heart. */
   private fun toggleCurrentItemFavorite() {
     if (favoriteActionJob?.isActive == true) return
     val item = PlaybackSession.queue.value.currentItem ?: return
-    val favoritePath = favoritePath(item)
-    val favoriteName = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
-    val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
+    val title = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
+    val playsAsAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     favoriteActionJob =
       serviceScope.launch {
-        runCatching {
-          withContext(Dispatchers.IO) {
-            playlistRepository.toggleFavorite(favoritePath, favoriteName, isAudio)
-          }
-        }.onFailure { error ->
-          Log.e(TAG, "Failed to toggle favorite from notification", error)
-        }
+        runCatching { PlaybackFavorites.toggle(this@MediaPlaybackService, item, title, playsAsAudio) }
+          .onFailure { error -> Log.e(TAG, "Failed to toggle favorite from notification", error) }
       }
   }
 
@@ -1489,6 +1492,16 @@ class MediaPlaybackService :
     val next = PlaybackSession.cycleQueuePlaybackMode() ?: return
     playerPreferences.repeatMode.set(next.repeatMode)
     playerPreferences.shuffleEnabled.set(next.shuffleEnabled)
+  }
+
+  /** Saved like the player's shuffle button, which a player opened next applies again. */
+  private fun setShuffleFromControls(enabled: Boolean) {
+    PlaybackSession.setShuffleEnabled(enabled)
+    if (PlaybackSession.queue.value.currentItem
+        ?.audiobook == null
+    ) {
+      playerPreferences.shuffleEnabled.set(enabled)
+    }
   }
 
   private fun isNotificationOnlyAction(action: String): Boolean =
@@ -1721,8 +1734,8 @@ class MediaPlaybackService :
             override fun onSetShuffleMode(shuffleMode: Int) {
               if (!canHandleDetachedTransport()) return
               when (shuffleMode) {
-                PlaybackStateCompat.SHUFFLE_MODE_NONE -> PlaybackSession.setShuffleEnabled(false)
-                PlaybackStateCompat.SHUFFLE_MODE_ALL -> PlaybackSession.setShuffleEnabled(true)
+                PlaybackStateCompat.SHUFFLE_MODE_NONE -> setShuffleFromControls(false)
+                PlaybackStateCompat.SHUFFLE_MODE_ALL -> setShuffleFromControls(true)
               }
             }
           }.also { sessionCallback = it },
@@ -2144,7 +2157,7 @@ class MediaPlaybackService :
       NotificationButton.RepeatShuffle ->
         if (item.audiobook == null) queueModeButton(PlaybackSession.queue.value.playbackMode) else null
       NotificationButton.Favorite -> {
-        val favorite = favoriteMedia?.takeIf { it.first == favoritePath(item) }?.second == true
+        val favorite = favoriteMedia?.takeIf { it.first == item.stableId }?.second == true
         val label = if (favorite) R.string.generic_remove_from_favorites else R.string.notification_add_to_favorites
         MediaNotificationButton(
           action = ACTION_NOTIFICATION_FAVORITE,
@@ -2228,9 +2241,6 @@ class MediaPlaybackService :
   private fun MediaNotificationButton.toNotificationAction(): NotificationCompat.Action =
     notificationAction(icon, label, action, requestCode)
 
-  /** The path the favorites playlist stores for an item, as the widget's toggle saves it. */
-  private fun favoritePath(item: PlaybackItem): String = item.originalUri.ifBlank { item.playableUri }
-
   private fun showsFavoriteButton(item: PlaybackItem): Boolean {
     val slots = playerPreferences.notificationButtons(notificationProfile(item))
     return slots.left.get().button == NotificationButton.Favorite ||
@@ -2246,23 +2256,29 @@ class MediaPlaybackService :
       } + playerPreferences.notificationSeekSeconds.changes(),
     ) { }
 
-  /** The current item's favorite state, watched only while one of its side buttons shows it. */
+  /**
+   * The current item's favorite, shared with the music player's heart and watched only while one of
+   * its side buttons shows it.
+   */
   @OptIn(ExperimentalCoroutinesApi::class)
   private fun observeSideButtonFavorite(): Flow<Pair<String, Boolean>?> =
     combine(
       PlaybackSession.queue.map { it.currentItem }.distinctUntilChanged(),
       notificationButtonSettings(),
-    ) { item, _ ->
+      audioPresentation,
+    ) { item, _, _ ->
       item?.takeIf(::showsFavoriteButton)?.let { current ->
-        favoritePath(current) to resolveNotificationIsAudio(current, notificationIsAudio)
+        current to resolveNotificationIsAudio(current, notificationIsAudio)
       }
     }.distinctUntilChanged()
       .flatMapLatest { target ->
         if (target == null) {
           flowOf(null)
         } else {
-          val (path, isAudio) = target
-          playlistRepository.observeIsFavorite(path, isAudio).map { favorite -> path to favorite }
+          val (item, playsAsAudio) = target
+          PlaybackFavorites
+            .observe(this, item, playsAsAudio)
+            .map { favorite -> item.stableId to favorite }
         }
       }.distinctUntilChanged()
 

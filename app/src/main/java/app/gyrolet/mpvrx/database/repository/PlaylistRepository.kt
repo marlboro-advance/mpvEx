@@ -33,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -192,52 +194,64 @@ class PlaylistRepository(
   fun isProtectedPlaylist(playlist: PlaylistEntity): Boolean =
     playlist.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true)
 
+  /** Whether the item saved under any of [filePaths] is a favorite. Edits made anywhere show here. */
   fun observeIsFavorite(
-    filePath: String,
-    isAudio: Boolean = true,
-  ): Flow<Boolean> =
-    playlistDao.observeAllPlaylists().map { playlists ->
-      if (filePath.isBlank()) return@map false
-      val favPlaylist =
-        playlists.find { it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio }
-          ?: return@map false
-      val items = playlistDao.getPlaylistItems(favPlaylist.id)
-      items.any { isPathMatching(it.filePath, filePath) }
-    }
-
-  suspend fun isFavorite(
-    filePath: String,
-    isAudio: Boolean = true,
-  ): Boolean {
-    if (filePath.isBlank()) return false
-    val favPlaylist =
-      playlistDao.getAllPlaylists().find {
-        it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio
-      } ?: return false
-    val items = playlistDao.getPlaylistItems(favPlaylist.id)
-    return items.any { isPathMatching(it.filePath, filePath) }
+    filePaths: List<String>,
+    isAudio: Boolean,
+  ): Flow<Boolean> {
+    val keys = favoriteKeys(filePaths)
+    if (keys.isEmpty()) return flowOf(false)
+    return playlistDao
+      .observePlaylistItemPaths(FAVORITES_PLAYLIST_NAME, isAudio)
+      .map { saved -> saved.any { playlistPathKey(it) in keys } }
+      .distinctUntilChanged()
   }
 
-  suspend fun toggleFavorite(
-    filePath: String,
-    fileName: String,
-    isAudio: Boolean = true,
+  suspend fun isFavorite(
+    filePaths: List<String>,
+    isAudio: Boolean,
   ): Boolean {
-    if (filePath.isBlank()) return false
-    val cleanPath = normalizePlaylistPath(filePath)
-    return playlistWriteMutex.withLock {
-      val favPlaylist = getOrCreateFavoritesPlaylistLocked(isAudio)
-      val items = playlistDao.getPlaylistItems(favPlaylist.id)
-      val existing = items.filter { isPathMatching(it.filePath, cleanPath) }
-      if (existing.isNotEmpty()) {
-        playlistDao.deletePlaylistItems(existing)
-        updatePlaylist(favPlaylist)
-        false
-      } else {
-        addItemToPlaylistLocked(favPlaylist.id, cleanPath, fileName)
+    val keys = favoriteKeys(filePaths)
+    return keys.isNotEmpty() &&
+      playlistDao.getPlaylistItemPaths(FAVORITES_PLAYLIST_NAME, isAudio).any { playlistPathKey(it) in keys }
+  }
+
+  /**
+   * Saves the item as a favorite under the first of [filePaths], or removes it under every one of
+   * them, so an item saved under an older path is not left behind.
+   */
+  suspend fun markFavorite(
+    filePaths: List<String>,
+    fileName: String,
+    isAudio: Boolean,
+    favorite: Boolean,
+  ) {
+    val paths = filePaths.filter(String::isNotBlank)
+    val keys = favoriteKeys(paths)
+    if (keys.isEmpty()) return
+    playlistWriteMutex.withLock {
+      val saved =
+        playlistDao
+          .getAllPlaylists()
+          .filter { it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio }
+          .associateWith { playlist ->
+            playlistDao.getPlaylistItems(playlist.id).filter { playlistPathKey(it.filePath) in keys }
+          }
+      if (favorite && saved.values.all(List<PlaylistItemEntity>::isEmpty)) {
+        val _ = addItemToPlaylistLocked(getOrCreateFavoritesPlaylistLocked(isAudio).id, paths.first(), fileName)
+      } else if (!favorite) {
+        saved.forEach { (playlist, items) ->
+          if (items.isNotEmpty()) {
+            playlistDao.deletePlaylistItems(items)
+            updatePlaylist(playlist)
+          }
+        }
       }
     }
   }
+
+  private fun favoriteKeys(filePaths: List<String>): Set<String> =
+    filePaths.filter(String::isNotBlank).mapTo(HashSet(), ::playlistPathKey)
 
   private fun normalizePlaylistPath(filePath: String): String =
     if (filePath.startsWith("file://", ignoreCase = true)) Uri.parse(filePath).path ?: filePath else filePath

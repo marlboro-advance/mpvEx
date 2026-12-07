@@ -124,6 +124,31 @@ interface PlaylistDao {
   @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC")
   suspend fun getPlaylistItems(playlistId: Int): List<PlaylistItemEntity>
 
+  /** The paths saved in every playlist of this name, e.g. all favorites of one kind of media. */
+  @Query(
+    """
+    SELECT item.filePath FROM PlaylistItemEntity AS item
+    INNER JOIN PlaylistEntity AS playlist ON playlist.id = item.playlistId
+    WHERE playlist.name = :name COLLATE NOCASE AND playlist.isAudio = :isAudio
+    """,
+  )
+  fun observePlaylistItemPaths(
+    name: String,
+    isAudio: Boolean,
+  ): Flow<List<String>>
+
+  @Query(
+    """
+    SELECT item.filePath FROM PlaylistItemEntity AS item
+    INNER JOIN PlaylistEntity AS playlist ON playlist.id = item.playlistId
+    WHERE playlist.name = :name COLLATE NOCASE AND playlist.isAudio = :isAudio
+    """,
+  )
+  suspend fun getPlaylistItemPaths(
+    name: String,
+    isAudio: Boolean,
+  ): List<String>
+
   @Query("SELECT COUNT(*) FROM PlaylistItemEntity WHERE playlistId = :playlistId")
   suspend fun getPlaylistItemCount(playlistId: Int): Int
 
