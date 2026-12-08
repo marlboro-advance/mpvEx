@@ -244,7 +244,7 @@ abstract class MpvSurfaceHost(
                 if (!isHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                   bitmap.setColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
                 }
-                continuation.resume(bitmap) { _, undelivered, _ -> undelivered?.recycle() }
+                continuation.resume(bitmap) { _, undelivered, _ -> undelivered.recycle() }
               } else {
                 bitmap.recycle()
                 continuation.resume(null)

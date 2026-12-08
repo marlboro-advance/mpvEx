@@ -51,7 +51,6 @@ internal object ContainerMetadataProbe {
     val dataSource = DefaultDataSource.Factory(context).createDataSource()
     val extractors =
       DefaultExtractorsFactory()
-        .setTextTrackTranscodingEnabled(false)
         // Matroska otherwise holds every track format back until it has read the Cues index, which
         // usually sits behind all clusters and, in typical anime releases, behind megabytes of
         // attached fonts. The byte budget ran out first, so subtitle tracks had no format at all.

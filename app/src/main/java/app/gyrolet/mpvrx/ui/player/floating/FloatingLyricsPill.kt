@@ -99,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -1085,10 +1086,11 @@ private fun PillLyricRows(
   val direction = LocalLayoutDirection.current
   val resolver = LocalFontFamilyResolver.current
   val font = LocalAppFontFamily.current
-  val prepared by produceState<PreparedScript?>(null, script, density, font, direction) {
+  val localeList = LocalLocaleList.current
+  val prepared by produceState<PreparedScript?>(null, script, density, font, direction, localeList) {
     value =
       withContext(Dispatchers.Default) {
-        val measurer = TextMeasurer(resolver, density, direction, cacheSize = 0)
+        val measurer = TextMeasurer(resolver, localeList, density, direction, cacheSize = 0)
         val rows =
           script.rows.map { row ->
             val layout =

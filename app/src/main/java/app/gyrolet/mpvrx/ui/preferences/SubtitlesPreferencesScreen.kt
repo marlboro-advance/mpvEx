@@ -54,8 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
@@ -98,6 +97,7 @@ import org.koin.compose.koinInject
 import androidx.compose.runtime.collectAsState as collectFlowAsState
 import app.gyrolet.mpvrx.presentation.components.AppAlertDialog as AlertDialog
 import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton as TextButton
+import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.presentation.components.AppTextField as TextField
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 import app.gyrolet.mpvrx.ui.preferences.components.AppListPreference as ListPreference
@@ -1439,7 +1439,7 @@ private fun SubtitleApiKeyPreference(
               spec.dialogTextRes?.let { stringResource(it) }
                 ?: stringResource(R.string.pref_subtitle_api_key_dialog_text, spec.providerName),
           )
-          TextField(
+          AppSecureTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
@@ -1449,9 +1449,9 @@ private fun SubtitleApiKeyPreference(
                   ?: stringResource(R.string.pref_subtitle_api_key_placeholder),
               )
             },
-            singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+            textObfuscationMode =
+              if (showApiKey) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             trailingIcon = {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(

@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +64,7 @@ import app.gyrolet.mpvrx.domain.lyrics.LyricsDraft
 import app.gyrolet.mpvrx.domain.lyrics.LyricsDraftError
 import app.gyrolet.mpvrx.domain.lyrics.LyricsSourceType
 import app.gyrolet.mpvrx.presentation.components.AppAlertDialog
+import app.gyrolet.mpvrx.presentation.components.rememberTextFieldStateForValue
 import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenu
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenuItem
@@ -334,6 +337,11 @@ fun LyricsEditorSheet(
           val lineInteraction = remember { MutableInteractionSource() }
           val linePressed by lineInteraction.collectIsPressedAsState()
           val lineLabel = stringResource(R.string.lyrics_editor_line, index + 1)
+          val lineTextFieldState =
+            rememberTextFieldStateForValue(line.text) { text ->
+              viewModel.lyricsEditDraft.update { it.editText(index, text) }
+              validationError = null
+            }
           Surface(
             onClick = { selected = index },
             enabled = !editState.isSaving,
@@ -402,13 +410,14 @@ fun LyricsEditorSheet(
                 )
               }
               BasicTextField(
-                value = line.text,
-                onValueChange = { text ->
-                  viewModel.lyricsEditDraft.update { it.editText(index, text) }
-                  validationError = null
-                },
+                state = lineTextFieldState,
                 enabled = !editState.isSaving,
-                maxLines = if (selected == index) 4 else 2,
+                lineLimits =
+                  if (selected == index) {
+                    TextFieldLineLimits.MultiLine(1, 4)
+                  } else {
+                    TextFieldLineLimits.MultiLine(1, 2)
+                  },
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 textStyle =
                   MaterialTheme.typography.bodyLarge.copy(
@@ -427,7 +436,7 @@ fun LyricsEditorSheet(
                     .padding(horizontal = 8.dp, vertical = 12.dp)
                     .onFocusChanged { if (it.isFocused) selected = index }
                     .semantics { contentDescription = lineLabel },
-                decorationBox = { field ->
+                decorator = TextFieldDecorator { field ->
                   Box {
                     if (line.text.isEmpty()) {
                       Text(
@@ -684,11 +693,11 @@ fun LyricsEditorSheet(
       title = { Text(stringResource(R.string.lyrics_editor_paste)) },
       text = {
         OutlinedTextField(
-          value = pasteText,
-          onValueChange = {
-            viewModel.lyricsEditPasteText.value = it
-            pasteError = false
-          },
+          state =
+            rememberTextFieldStateForValue(pasteText) {
+              viewModel.lyricsEditPasteText.value = it
+              pasteError = false
+            },
           modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 320.dp),
           label = { Text(stringResource(R.string.lyrics_editor_paste_hint)) },
           isError = pasteError,
@@ -724,16 +733,16 @@ fun LyricsEditorSheet(
       title = { Text(stringResource(R.string.lyrics_editor_edit_time)) },
       text = {
         OutlinedTextField(
-          value = timeText,
-          onValueChange = {
-            if (it.length <= 64) {
-              timeText = it
-              timeError = false
-            } else {
-              timeError = true
-            }
-          },
-          singleLine = true,
+          state =
+            rememberTextFieldStateForValue(timeText) {
+              if (it.length <= 64) {
+                timeText = it
+                timeError = false
+              } else {
+                timeError = true
+              }
+            },
+          lineLimits = TextFieldLineLimits.SingleLine,
           label = { Text(stringResource(R.string.lyrics_editor_time_hint)) },
           isError = timeError,
           supportingText = { if (timeError) Text(stringResource(R.string.lyrics_editor_time_invalid)) },

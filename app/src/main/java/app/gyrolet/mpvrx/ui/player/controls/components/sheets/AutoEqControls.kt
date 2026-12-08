@@ -243,7 +243,6 @@ internal fun AutoEqHeadphonePickerSheet(onDismissRequest: () -> Unit) {
     LazyColumn(Modifier.fillMaxWidth().selectableGroup()) {
       items(matches.orEmpty(), key = { it.url }) { entry ->
         ListItem(
-          headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
           supportingContent = { Text(entry.measurementSource) },
           trailingContent = {
             RadioButton(
@@ -279,7 +278,9 @@ internal fun AutoEqHeadphonePickerSheet(onDismissRequest: () -> Unit) {
                   }
               },
             ),
-        )
+        ) {
+          Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
       }
     }
   }

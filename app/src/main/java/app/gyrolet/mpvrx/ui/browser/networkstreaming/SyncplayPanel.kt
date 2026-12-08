@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.domain.syncplay.SyncplayConnectionFailure
@@ -46,6 +45,7 @@ import app.gyrolet.mpvrx.presentation.components.AppComboBoxMenu
 import app.gyrolet.mpvrx.presentation.components.AppComboBoxOption
 import org.koin.compose.koinInject
 import app.gyrolet.mpvrx.presentation.components.AppComboBoxAnchor as ExposedDropdownMenuBox
+import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.presentation.components.AppTextField as OutlinedTextField
 
 /**
@@ -212,12 +212,10 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
         )
       }
       item {
-        OutlinedTextField(
+        AppSecureTextField(
           value = password,
           onValueChange = { password = it },
           label = { Text(stringResource(R.string.syncplay_password_optional)) },
-          visualTransformation = PasswordVisualTransformation(),
-          singleLine = true,
           enabled = !state.isConnecting,
           modifier = Modifier.fillMaxWidth(),
         )

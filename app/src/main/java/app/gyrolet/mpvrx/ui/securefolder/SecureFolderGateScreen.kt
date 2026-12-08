@@ -76,8 +76,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -106,7 +107,10 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import androidx.compose.ui.semantics.error as semanticsError
+import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.presentation.components.AppTextField as OutlinedTextField
+import app.gyrolet.mpvrx.presentation.components.PasswordOutputTransformation
+import app.gyrolet.mpvrx.presentation.components.rememberTextFieldStateForValue
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 
 /** Preset security question resource IDs — no free-text question, only the answer is typed. */
@@ -481,8 +485,7 @@ private fun EnterPinContent(
 
       val pinEntryLabel = stringResource(R.string.secure_folder_enter_pin)
       BasicTextField(
-        value = pin,
-        onValueChange = { pin = it.filter(Char::isDigit).take(pinLength) },
+        state = rememberTextFieldStateForValue(pin) { pin = it.filter(Char::isDigit).take(pinLength) },
         modifier =
           Modifier
             .matchParentSize()
@@ -491,12 +494,12 @@ private fun EnterPinContent(
               contentDescription = pinEntryLabel
               error?.let { message -> semanticsError(message) }
             }.alpha(0f),
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
         textStyle = LocalTextStyle.current.copy(color = Color.Transparent),
         cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
+        onKeyboardAction = KeyboardActionHandler { submit() },
+        lineLimits = TextFieldLineLimits.SingleLine,
+        outputTransformation = PasswordOutputTransformation,
       )
     }
 
@@ -972,7 +975,7 @@ private fun SecurityQuestionAnswerContent(
 
 /**
  * Single PIN entry field shared by the entry/setup screens, with a trailing eye toggle to
- * reveal/hide the digits (masked by default via [PasswordVisualTransformation]).
+ * reveal/hide the digits (masked by default: the secure field's hidden obfuscation mode).
  */
 @Composable
 internal fun PinField(
@@ -984,14 +987,13 @@ internal fun PinField(
   label: String = stringResource(R.string.secure_folder_pin),
   onDone: () -> Unit = {},
 ) {
-  OutlinedTextField(
+  AppSecureTextField(
     value = value,
     onValueChange = { onValueChange(it) },
     label = { Text(label) },
-    singleLine = true,
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
     keyboardActions = KeyboardActions(onDone = { onDone() }),
-    visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
+    textObfuscationMode = if (showPin) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
     trailingIcon = {
       IconButton(onClick = onToggleShowPin) {
         Icon(

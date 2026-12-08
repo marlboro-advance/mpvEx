@@ -49,8 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.preferences.AiPreferences
@@ -75,6 +74,7 @@ import me.zhanghai.compose.preference.TextFieldPreference
 import org.koin.compose.koinInject
 import app.gyrolet.mpvrx.presentation.components.AppAlertDialog as AlertDialog
 import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton as TextButton
+import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.presentation.components.AppTextField as TextField
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 import app.gyrolet.mpvrx.ui.preferences.components.AppListPreference as ListPreference
@@ -516,18 +516,13 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
                       textField = { value, onValueChange, _ ->
                         Column {
                           Text(stringResource(R.string.pref_paste_api_key, apiKeyInfo.title))
-                          TextField(
+                          AppSecureTextField(
                             value = value,
                             onValueChange = onValueChange,
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text(apiKeyInfo.placeholder) },
-                            singleLine = true,
-                            visualTransformation =
-                              if (showApiKey) {
-                                VisualTransformation.None
-                              } else {
-                                PasswordVisualTransformation()
-                              },
+                            textObfuscationMode =
+                              if (showApiKey) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                           )
                         }
                       },

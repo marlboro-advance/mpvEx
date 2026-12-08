@@ -686,6 +686,8 @@ private object ScriptEditorTextMate {
   fun setTheme(isDarkTheme: Boolean) {
     runCatching {
       ThemeRegistry.getInstance().setTheme(if (isDarkTheme) "darcula" else "quietlight")
+    }.onFailure { error ->
+      Log.w("MpvScriptEditor", "Failed to set editor theme", error)
     }
   }
 }

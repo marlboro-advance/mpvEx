@@ -36,8 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.data.network.XtreamServerAddress
@@ -49,6 +48,7 @@ import app.gyrolet.mpvrx.ui.icons.Icons
 import kotlinx.coroutines.launch
 import app.gyrolet.mpvrx.presentation.components.AppComboBoxAnchor as ExposedDropdownMenuBox
 import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton as TextButton
+import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.presentation.components.AppTextField as OutlinedTextField
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 
@@ -189,15 +189,14 @@ fun AddXtreamPlaylistDialog(
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
           modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        AppSecureTextField(
           value = password,
           onValueChange = { password = it },
           label = { Text(stringResource(R.string.playlist_xtream_password)) },
-          singleLine = true,
           isError = submitted && password.isBlank(),
           enabled = !isLoading,
-          visualTransformation =
-            if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+          textObfuscationMode =
+            if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
           keyboardActions = KeyboardActions(onDone = { submit() }),
           trailingIcon = {

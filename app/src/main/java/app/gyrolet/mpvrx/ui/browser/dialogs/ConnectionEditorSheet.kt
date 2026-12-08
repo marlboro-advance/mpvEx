@@ -49,8 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
@@ -65,6 +64,7 @@ import app.gyrolet.mpvrx.presentation.components.AppComboBox
 import app.gyrolet.mpvrx.presentation.components.ResponsiveBottomSheet
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.presentation.components.AppTextField as OutlinedTextField
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -340,7 +340,7 @@ internal fun ConnectionEditorSheet(
           keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
         )
 
-        OutlinedTextField(
+        AppSecureTextField(
           value = password,
           onValueChange = {
             password = it
@@ -358,9 +358,9 @@ internal fun ConnectionEditorSheet(
             )
           },
           modifier = Modifier.fillMaxWidth().focusRequester(passwordFocusRequester),
-          singleLine = true,
           enabled = !isAnonymous && !clearPassword,
-          visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+          textObfuscationMode =
+            if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
           trailingIcon = {
             IconButton(
               onClick = { passwordVisible = !passwordVisible },
