@@ -15,7 +15,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,6 +87,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -171,6 +174,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.koin.compose.koinInject
@@ -716,7 +720,6 @@ fun MusicLibraryContent(
                 enableUserInput = !quickPlayFabDirect,
               ) {
                 // Direct mode: tap plays all songs, long press resumes the last audio.
-                var fabLongPressed by remember { mutableStateOf(false) }
                 ToggleFloatingActionButton(
                   modifier =
                     Modifier
@@ -725,31 +728,33 @@ fun MusicLibraryContent(
                         alignment = Alignment.BottomEnd,
                       ).focusableWhen(isFabShouldBeVisible)
                       .pointerInput(quickPlayFabDirect) {
-                        if (quickPlayFabDirect) {
-                          detectTapGestures(
-                            onLongPress = {
-                              fabLongPressed = true
-                              scope.launch {
-                                val last = RecentlyPlayedOps.getLastPlayedEntity(audio = true)
-                                if (last != null) {
-                                  MediaUtils.playFile(last.filePath, context, "recently_played_button")
-                                } else {
-                                  musicViewModel.playAllSongs(context, songs, shuffle = false)
-                                }
+                        if (!quickPlayFabDirect) return@pointerInput
+                        // Watch in the Initial pass so the button's own click handling can't hide
+                        // the press from us.
+                        awaitEachGesture {
+                          awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                          val up =
+                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                              waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                            }
+                          if (up == null && currentEvent.changes.any { it.pressed }) {
+                            // Held past the timeout: resume, and swallow the release so it isn't a tap.
+                            scope.launch {
+                              val last = RecentlyPlayedOps.getLastPlayedEntity(audio = true)
+                              if (last != null) {
+                                MediaUtils.playFile(last.filePath, context, "recently_played_button")
+                              } else {
+                                musicViewModel.playAllSongs(context, songs, shuffle = false)
                               }
-                            },
-                          )
+                            }
+                            waitForUpOrCancellation(pass = PointerEventPass.Initial)?.consume()
+                          }
                         }
                       },
                   checked = isFabExpanded.value && !quickPlayFabDirect,
                   onCheckedChange = {
                     if (quickPlayFabDirect) {
-                      // The release after a long press also reports a click; skip it.
-                      if (fabLongPressed) {
-                        fabLongPressed = false
-                      } else {
-                        musicViewModel.playAllSongs(context, songs, shuffle = false)
-                      }
+                      musicViewModel.playAllSongs(context, songs, shuffle = false)
                     } else {
                       isFabExpanded.value = !isFabExpanded.value
                     }
