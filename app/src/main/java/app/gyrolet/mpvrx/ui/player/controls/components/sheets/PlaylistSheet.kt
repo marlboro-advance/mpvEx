@@ -10,14 +10,17 @@
 package app.gyrolet.mpvrx.ui.player.controls.components.sheets
 
 import android.net.Uri
+import android.view.ViewConfiguration
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,9 +59,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -284,6 +290,7 @@ fun PlaylistSheet(
   onDismissRequest: () -> Unit,
   onItemClick: (PlaylistItem) -> Unit,
   onReorder: ((Int, Int) -> Unit)? = null,
+  onRemove: ((Int) -> Unit)? = null,
   totalCount: Int = playlist.size,
   isM3UPlaylist: Boolean = false,
   playerPreferences: app.gyrolet.mpvrx.preferences.PlayerPreferences,
@@ -415,6 +422,7 @@ fun PlaylistSheet(
         }
 
         val showDragHandle = onReorder != null && !isM3UPlaylist && displayPlaylist.size > 1
+        val swipeRemovalEnabled = onRemove != null && !isM3UPlaylist && !showDragHandle
 
         var dragStartIndex by remember { mutableIntStateOf(-1) }
         var dragEndIndex by remember { mutableIntStateOf(-1) }
@@ -480,6 +488,8 @@ fun PlaylistSheet(
                   isAudioOnly = isAudioOnly,
                   displayPosition = index,
                   shape = rowShape,
+                  onRemove = { onRemove?.invoke(index) },
+                  isSwipeRemovalEnabled = swipeRemovalEnabled,
                   dragHandle = {
                     DragHandle(
                       scope = this,
@@ -500,6 +510,8 @@ fun PlaylistSheet(
                 isAudioOnly = isAudioOnly,
                 displayPosition = index,
                 shape = rowShape,
+                onRemove = { onRemove?.invoke(index) },
+                isSwipeRemovalEnabled = swipeRemovalEnabled,
               )
             }
           }
@@ -602,6 +614,8 @@ fun PlaylistTrackListItem(
   modifier: Modifier = Modifier,
   shape: Shape = RoundedCornerShape(12.dp),
   displayPosition: Int = item.index,
+  onRemove: () -> Unit = {},
+  isSwipeRemovalEnabled: Boolean = false,
   dragHandle: @Composable () -> Unit = {},
 ) {
   val isAudioItem = item.isAudio || isAudioOnly
@@ -609,6 +623,18 @@ fun PlaylistTrackListItem(
     remember(item, isAudioItem) {
       if (item.isAudio != isAudioItem) item.copy(isAudio = isAudioItem) else item
     }
+
+  val context = LocalContext.current
+  val density = LocalDensity.current
+  val swipeThresholdPx = with(density) { 64.dp.toPx() }
+  val swipeLimitPx = swipeThresholdPx * 1.5f
+
+  var dragOffset by remember(item.queueEntryId) { mutableFloatStateOf(0f) }
+  var dragging by remember(item.queueEntryId) { mutableStateOf(false) }
+  val swipeOffset = animateFloatAsState(
+    targetValue = if (dragging) dragOffset else 0f,
+    animationSpec = tween(durationMillis = 120),
+  ).value
 
   Surface(
     modifier =
@@ -618,7 +644,60 @@ fun PlaylistTrackListItem(
           horizontal = MaterialTheme.spacing.medium,
           vertical = 0.dp,
         ).clip(shape)
-        .clickable(onClick = onClick),
+        .graphicsLayer { translationX = swipeOffset }
+        .clickable(onClick = onClick)
+        .pointerInput(item.queueEntryId) {
+          if (!isSwipeRemovalEnabled) return@pointerInput
+          val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var totalDeltaX = 0f
+            var totalDeltaY = 0f
+            var dragStarted = false
+            try {
+              while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val currentPos = change.position
+                val prevPos = change.previousPosition
+                totalDeltaX += currentPos.x - prevPos.x
+                totalDeltaY += currentPos.y - prevPos.y
+                if (!dragStarted) {
+                  if (change.isConsumed) break
+                  if (
+                    abs(totalDeltaX) > touchSlop &&
+                      abs(totalDeltaX) > abs(totalDeltaY)
+                  ) {
+                    dragStarted = true
+                    dragging = true
+                    dragOffset = 0f
+                    change.consume()
+                  } else if (abs(totalDeltaY) > touchSlop) {
+                    // Vertical scrolling took precedence; release the gesture so the list scrolls.
+                    break
+                  }
+                } else {
+                  change.consume()
+                  dragOffset = (dragOffset + (currentPos.x - prevPos.x)).coerceIn(
+                    -swipeLimitPx,
+                    swipeLimitPx,
+                  )
+                }
+              }
+              if (dragStarted) {
+                dragging = false
+                if (abs(dragOffset) >= swipeThresholdPx) {
+                  onRemove()
+                } else {
+                  dragOffset = 0f
+                }
+              }
+            } finally {
+              if (dragStarted) dragging = false
+            }
+          }
+        },
     color =
       if (effectiveItem.isPlaying) {
         animatedPlayerSheetSelectionColor(true, label = "playlistItemSelection")

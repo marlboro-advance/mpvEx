@@ -651,6 +651,9 @@ fun PlayerSheets(
             onReorder = { from, to ->
               viewModel.reorderPlaylistItem(from, to)
             },
+            onRemove = { index ->
+              viewModel.removePlaylistItem(index)
+            },
             totalCount = totalCount,
             isM3UPlaylist = isM3U,
             playerPreferences = playerPreferences,

@@ -7565,6 +7565,11 @@ class PlayerViewModel(
     host?.reorderQueueItem(from, to)
   }
 
+  fun removePlaylistItem(index: Int) {
+    host?.removeQueueItem(index)
+    refreshPlaylistItems()
+  }
+
   /**
    * Refreshes the playlist items to update the currently playing indicator.
    * Called when a new video starts playing to update the playlist UI.

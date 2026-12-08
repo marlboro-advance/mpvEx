@@ -293,6 +293,28 @@ internal object PlaybackQueueReducer {
     additions: List<PlaybackItem>,
   ): PlaybackQueueState? = insert(previous, additions, playNext = false)
 
+  fun remove(
+    previous: PlaybackQueueState,
+    index: Int,
+  ): PlaybackQueueState? {
+    if (index !in previous.items.indices) return null
+    val items = previous.items.toMutableList()
+    items.removeAt(index)
+    val newCurrentIndex =
+      if (items.isEmpty()) -1
+      else when {
+        index == previous.currentIndex -> previous.currentIndex.coerceIn(0, items.lastIndex)
+        index < previous.currentIndex -> previous.currentIndex - 1
+        else -> previous.currentIndex
+      }
+    return previous.copy(
+      items = items.toList(),
+      currentIndex = newCurrentIndex,
+      shuffleOrder = emptyList(),
+      shufflePosition = -1,
+    )
+  }
+
   fun setRepeatMode(
     previous: PlaybackQueueState,
     repeatMode: RepeatMode,

@@ -8369,6 +8369,41 @@ class PlayerActivity :
   }
 
   /**
+   * Removes the playlist item at [index] from the local playlist.
+   */
+  override fun removeQueueItem(index: Int) {
+    if (index !in playlist.indices) return
+    if (isM3uPlaylist) return
+
+    val mutablePlaylist = playlist.toMutableList()
+    mutablePlaylist.removeAt(index)
+    playlist = mutablePlaylist
+
+    if (playlistItems.isNotEmpty() && index in playlistItems.indices) {
+      val mutableItems = playlistItems.toMutableList()
+      mutableItems.removeAt(index)
+      playlistItems = mutableItems
+
+      playlistEntity?.let { entity ->
+        if (!isM3uPlaylist) {
+          val newOrder = playlistItems.map { it.id }
+          lifecycleScope.launch(Dispatchers.IO) {
+            playlistRepository.reorderPlaylistItems(entity.id, newOrder)
+          }
+        }
+      }
+    }
+
+    playlistIndex =
+      if (playlist.isEmpty()) 0
+      else if (playlistIndex >= playlist.size) playlist.size - 1
+      else playlistIndex
+
+    if (!PlaybackSession.removeQueueItem(index)) publishPlaylistToSession()
+    viewModel.refreshPlaylistItems()
+  }
+
+  /**
    * Play the next video in the playlist
    */
   override fun playNextQueueItem() {

@@ -1593,6 +1593,15 @@ object PlaybackSession : MPVLib.EventObserver {
       true
     }
 
+  fun removeQueueItem(index: Int): Boolean =
+    nativeLock.withLock {
+      if (_queue.value.items.any { it.audiobook != null }) return@withLock false
+      val next = PlaybackQueueReducer.remove(_queue.value, index) ?: return@withLock false
+      _queue.value = next
+      updateState { it.copy(currentItem = _queue.value.currentItem) }
+      true
+    }
+
   fun insertQueueItemsNext(items: List<PlaybackItem>): Boolean =
     nativeLock.withLock {
       if (_queue.value.items.any { it.audiobook != null } || items.any { it.audiobook != null }) return@withLock false
