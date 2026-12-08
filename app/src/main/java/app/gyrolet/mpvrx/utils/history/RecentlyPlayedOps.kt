@@ -98,13 +98,32 @@ object RecentlyPlayedOps {
 
   suspend fun getLastPlayed(): String? = getLastPlayedEntity()?.filePath
 
-  /** True when [entity] is an audio file, judged by the extension of its name or path. */
+  /**
+   * True when [entity] is an audio file. History rows carry no media type, and the stored name is
+   * often a title or a content:// URI without an extension, so the signals are tried in order:
+   * known audio/video extension of the name or path, a MediaStore audio/video URI, then the
+   * provider's MIME type.
+   */
   fun isAudioEntity(entity: RecentlyPlayedEntity): Boolean {
-    val ext =
-      entity.fileName.substringAfterLast('.', "").ifEmpty {
-        entity.filePath.substringBefore('?').substringAfterLast('.', "")
+    val audioExts = app.gyrolet.mpvrx.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
+    val videoExts = app.gyrolet.mpvrx.utils.storage.FileTypeUtils.VIDEO_EXTENSIONS
+    val candidates =
+      listOf(entity.fileName, entity.filePath.substringBefore('?')).map {
+        it.substringAfterLast('.', "").lowercase()
       }
-    return ext.lowercase() in app.gyrolet.mpvrx.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
+    if (candidates.any { it in audioExts }) return true
+    if (candidates.any { it in videoExts }) return false
+
+    val path = entity.filePath
+    if (path.startsWith(MEDIA_STORE_PREFIX)) {
+      if ("/audio/" in path) return true
+      if ("/video/" in path) return false
+    }
+    if (path.startsWith("content://")) {
+      val mime = kotlin.runCatching { context.contentResolver.getType(Uri.parse(path)) }.getOrNull()
+      if (mime != null) return mime.startsWith("audio/")
+    }
+    return false
   }
 
   /**
