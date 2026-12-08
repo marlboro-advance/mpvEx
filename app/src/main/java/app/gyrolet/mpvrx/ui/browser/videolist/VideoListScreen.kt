@@ -485,8 +485,10 @@ data class VideoListScreen(
                     ).focusableWhen(isFabShouldBeVisible),
                 onClick = {
                   coroutineScope.launch {
+                    // Resume only within this section's media type (video vs audio) in mixed folders.
+                    val sectionVideos = sortedVideos.filter { it.isAudio == isAudio }.ifEmpty { sortedVideos }
                     if (scopedFolder) {
-                      val lastPlayed = RecentlyPlayedOps.lastPlayedOf(sortedVideos)
+                      val lastPlayed = RecentlyPlayedOps.lastPlayedOf(sectionVideos)
                       val startIndex = lastPlayed?.let(sortedVideos::indexOf)?.coerceAtLeast(0) ?: 0
                       if (playerPreferences.shouldBuildAutomaticQueue(sortedVideos[startIndex].isAudio)) {
                         MediaUtils.playFiles(sortedVideos, context, startIndex, "video_list")
@@ -495,7 +497,7 @@ data class VideoListScreen(
                       }
                       return@launch
                     }
-                    val lastPlayedInFolder = RecentlyPlayedOps.lastPlayedOf(sortedVideos)
+                    val lastPlayedInFolder = RecentlyPlayedOps.lastPlayedOf(sectionVideos)
 
                     if (archiveFolder) {
                       MediaUtils.playFiles(sortedVideos, context, launchSource = "zip_folder")

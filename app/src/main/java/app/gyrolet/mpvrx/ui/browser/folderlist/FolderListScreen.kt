@@ -883,7 +883,7 @@ object FolderListScreen : Screen {
                         coroutineScope.launch {
                           val lastPlayed =
                             app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
-                              .getLastPlayedEntity()
+                              .getLastPlayedEntity(audio = audioOnly)
                           if (lastPlayed != null) {
                             MediaUtils.playFile(
                               source = lastPlayed.filePath,
@@ -940,7 +940,7 @@ object FolderListScreen : Screen {
                   onClick = {
                     isFabExpanded.value = false
                     coroutineScope.launch {
-                      val lastPlayed = RecentlyPlayedOps.getLastPlayedEntity()
+                      val lastPlayed = RecentlyPlayedOps.getLastPlayedEntity(audio = audioOnly)
                       if (lastPlayed != null) {
                         MediaUtils.playFile(lastPlayed.filePath, context, "recently_played_button")
                       }

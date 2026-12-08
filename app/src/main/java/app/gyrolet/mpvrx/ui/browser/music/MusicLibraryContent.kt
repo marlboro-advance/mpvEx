@@ -162,6 +162,7 @@ import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.NavigationPager
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.rememberTabNavigation
+import app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
 import app.gyrolet.mpvrx.utils.media.MediaUtils
 import app.gyrolet.mpvrx.utils.permission.PermissionUtils
 import kotlinx.coroutines.Dispatchers
@@ -754,6 +755,21 @@ fun MusicLibraryContent(
                 },
                 icon = { Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null) },
                 text = { Text("Play All Songs") },
+              )
+              FloatingActionButtonMenuItem(
+                onClick = {
+                  isFabExpanded.value = false
+                  scope.launch {
+                    val last = RecentlyPlayedOps.getLastPlayedEntity(audio = true)
+                    if (last != null) {
+                      MediaUtils.playFile(last.filePath, context, "recently_played_button")
+                    } else {
+                      musicViewModel.playAllSongs(context, songs, shuffle = false)
+                    }
+                  }
+                },
+                icon = { Icon(Icons.RoundedFilled.History, contentDescription = null) },
+                text = { Text("Resume last audio") },
               )
               FloatingActionButtonMenuItem(
                 onClick = {

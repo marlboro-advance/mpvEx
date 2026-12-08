@@ -753,7 +753,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                       coroutineScope.launch {
                         val lastPlayed =
                           app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
-                            .getLastPlayedEntity()
+                            .getLastPlayedEntity(audio = false)
                         if (lastPlayed != null) {
                           MediaUtils.playFile(
                             source = lastPlayed.filePath,
@@ -812,7 +812,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   coroutineScope.launch {
                     val lastPlayed =
                       app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
-                        .getLastPlayedEntity()
+                        .getLastPlayedEntity(audio = false)
                     if (lastPlayed != null) {
                       MediaUtils.playFile(lastPlayed.filePath, context, "recently_played_button")
                     }

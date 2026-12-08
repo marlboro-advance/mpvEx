@@ -98,9 +98,25 @@ object RecentlyPlayedOps {
 
   suspend fun getLastPlayed(): String? = getLastPlayedEntity()?.filePath
 
-  suspend fun getLastPlayedEntity(): app.gyrolet.mpvrx.database.entities.RecentlyPlayedEntity? {
+  /** True when [entity] is an audio file, judged by the extension of its name or path. */
+  fun isAudioEntity(entity: RecentlyPlayedEntity): Boolean {
+    val ext =
+      entity.fileName.substringAfterLast('.', "").ifEmpty {
+        entity.filePath.substringBefore('?').substringAfterLast('.', "")
+      }
+    return ext.lowercase() in app.gyrolet.mpvrx.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
+  }
+
+  /**
+   * The most recent playable history entry. With [audio] set, only audio (true) or only video
+   * (false) entries are considered, so each section resumes its own last played item. When the
+   * section has no history of its own, falls back to the most recent entry of any kind.
+   */
+  suspend fun getLastPlayedEntity(audio: Boolean? = null): app.gyrolet.mpvrx.database.entities.RecentlyPlayedEntity? {
     return withContext(Dispatchers.IO) {
-      val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
+      val all = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
+      val matching = if (audio == null) all else all.filter { isAudioEntity(it) == audio }
+      val recent = matching.ifEmpty { all }
       for (entity in recent) {
         val path = entity.filePath
         val mediaStoreRow = mediaStoreRow(path)
