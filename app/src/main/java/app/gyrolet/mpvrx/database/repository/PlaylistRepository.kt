@@ -434,6 +434,18 @@ class PlaylistRepository(
     }
   }
 
+  /**
+   * Deletes one saved row by id for a queue removal that happens outside the player screen, then
+   * compacts the remaining positions. Returns false when the row is no longer in the database.
+   */
+  suspend fun removeItemFromPlaylistById(itemId: Int): Boolean {
+    val item = playlistDao.getPlaylistItemById(itemId) ?: return false
+    removeItemsFromPlaylist(listOf(item))
+    val remainingOrder = playlistDao.getPlaylistItems(item.playlistId).map { it.id }
+    playlistDao.reorderPlaylistItems(item.playlistId, remainingOrder)
+    return true
+  }
+
   fun observePlaylistItems(playlistId: Int): Flow<List<PlaylistItemEntity>> =
     playlistDao.observePlaylistItems(playlistId)
 

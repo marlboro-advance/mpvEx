@@ -22,7 +22,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,8 +47,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,8 +61,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -425,7 +425,9 @@ fun PlaylistSheet(
         }
 
         val showDragHandle = onReorder != null && !isM3UPlaylist && displayPlaylist.size > 1
-        val swipeRemovalEnabled = onRemove != null && !isM3UPlaylist && !showDragHandle
+        // Horizontal swipe and the drag handle use different axes, so removal stays available on
+        // playlists that can also be reordered.
+        val swipeRemovalEnabled = onRemove != null && !isM3UPlaylist
 
         var dragStartIndex by remember { mutableIntStateOf(-1) }
         var dragEndIndex by remember { mutableIntStateOf(-1) }
@@ -634,10 +636,11 @@ fun PlaylistTrackListItem(
 
   var dragOffset by remember(item.queueEntryId) { mutableFloatStateOf(0f) }
   var dragging by remember(item.queueEntryId) { mutableStateOf(false) }
-  val swipeOffset = animateFloatAsState(
-    targetValue = if (dragging) dragOffset else 0f,
-    animationSpec = tween(durationMillis = 120),
-  ).value
+  val swipeOffset =
+    animateFloatAsState(
+      targetValue = if (dragging) dragOffset else 0f,
+      animationSpec = tween(durationMillis = 120),
+    ).value
 
   Surface(
     modifier =
@@ -649,7 +652,9 @@ fun PlaylistTrackListItem(
         ).clip(shape)
         .graphicsLayer { translationX = swipeOffset }
         .clickable(onClick = onClick)
-        .pointerInput(item.queueEntryId) {
+        // Re-key on the row position: the gesture invokes the removal callback captured here, so a
+        // stale key would remove the wrong item after rows shift.
+        .pointerInput(item.queueEntryId, displayPosition, isSwipeRemovalEnabled) {
           if (!isSwipeRemovalEnabled) return@pointerInput
           val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
           awaitEachGesture {
@@ -670,7 +675,7 @@ fun PlaylistTrackListItem(
                   if (change.isConsumed) break
                   if (
                     abs(totalDeltaX) > touchSlop &&
-                      abs(totalDeltaX) > abs(totalDeltaY)
+                    abs(totalDeltaX) > abs(totalDeltaY)
                   ) {
                     dragStarted = true
                     dragging = true
@@ -682,10 +687,11 @@ fun PlaylistTrackListItem(
                   }
                 } else {
                   change.consume()
-                  dragOffset = (dragOffset + (currentPos.x - prevPos.x)).coerceIn(
-                    -swipeLimitPx,
-                    swipeLimitPx,
-                  )
+                  dragOffset =
+                    (dragOffset + (currentPos.x - prevPos.x)).coerceIn(
+                      -swipeLimitPx,
+                      swipeLimitPx,
+                    )
                 }
               }
               if (dragStarted) {

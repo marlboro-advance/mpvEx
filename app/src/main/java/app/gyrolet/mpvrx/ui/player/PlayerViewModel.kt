@@ -3136,6 +3136,10 @@ class PlayerViewModel(
       val queue = PlaybackSession.queue.value
       _repeatMode.value = queue.repeatMode
       _shuffleEnabled.value = queue.shuffleEnabled
+      // Seed both kinds from the queue too: the per-kind collector below must not read the default
+      // `false` and silently turn shuffle off on an already-shuffled queue.
+      _audioShuffleEnabled.value = queue.shuffleEnabled
+      _videoShuffleEnabled.value = queue.shuffleEnabled
     } else {
       _repeatMode.value = playerPreferences.repeatMode.get()
       _shuffleEnabled.value = playerPreferences.shuffleEnabled.get()
@@ -3145,21 +3149,58 @@ class PlayerViewModel(
       PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
     }
 
-    // Keep the effective shuffle flag in sync with the current media kind's remembered shuffle so the
-    // toggle reflects audio vs. video shuffle independently.
+    // Keep the effective shuffle flag in sync with the current media kind's remembered shuffle so
+    // the toggle reflects audio vs. video shuffle independently. The same collector adopts queue
+    // changes made outside this ViewModel (notification, widget and media-session controls).
     viewModelScope.launch(playbackStateDispatcher) {
+      var lastKind: DeclaredPlaybackMediaKind? = null
+      var lastWasAudiobook = false
       PlaybackSession.queue
-        .map { it.currentItem?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN }
-        .distinctUntilChanged()
-        .collect { kind ->
-          val kindShuffle = when (kind) {
-            DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value
-            DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value
-            else -> _shuffleEnabled.value
-          }
-          if (_shuffleEnabled.value != kindShuffle) {
-            _shuffleEnabled.value = kindShuffle
-            PlaybackSession.setShuffleEnabled(kindShuffle)
+        .map {
+          val item = it.currentItem
+          Triple(
+            item?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN,
+            item?.audiobook != null,
+            it.shuffleEnabled,
+          )
+        }.distinctUntilChanged()
+        .collect { (kind, isAudiobook, shuffling) ->
+          val scopeChanged = kind != lastKind || isAudiobook != lastWasAudiobook
+          lastKind = kind
+          lastWasAudiobook = isAudiobook
+          when {
+            isAudiobook -> {
+              // Audiobooks never shuffle. Their queue starts shuffled off; adopting that value
+              // must not overwrite the remembered music shuffle.
+              if (_shuffleEnabled.value) _shuffleEnabled.value = false
+              if (shuffling) PlaybackSession.setShuffleEnabled(false)
+            }
+            kind == DeclaredPlaybackMediaKind.UNKNOWN -> {
+              if (_shuffleEnabled.value != shuffling) _shuffleEnabled.value = shuffling
+            }
+            else -> {
+              val remembered =
+                if (kind == DeclaredPlaybackMediaKind.AUDIO) {
+                  _audioShuffleEnabled
+                } else {
+                  _videoShuffleEnabled
+                }
+              if (scopeChanged && !hostedInBrowser) {
+                // A new media kind restores its own remembered shuffle.
+                if (_shuffleEnabled.value != remembered.value) {
+                  _shuffleEnabled.value = remembered.value
+                }
+                if (shuffling != remembered.value) {
+                  PlaybackSession.setShuffleEnabled(remembered.value)
+                }
+              } else {
+                // The queue is authoritative for the current kind. This keeps the per-kind state
+                // current when a notification or media control toggles shuffle, and mirrors the
+                // service for the browser-hosted sheet.
+                if (remembered.value != shuffling) remembered.value = shuffling
+                if (_shuffleEnabled.value != shuffling) _shuffleEnabled.value = shuffling
+              }
+            }
           }
         }
     }
@@ -7593,6 +7634,12 @@ class PlayerViewModel(
   }
 
   fun removePlaylistItem(index: Int) {
+    // Audiobook queues are managed by AudiobookPlayback; a swipe must not rewrite their tracks.
+    if (PlaybackSession.queue.value.currentItem
+        ?.audiobook != null
+    ) {
+      return
+    }
     host?.removeQueueItem(index)
     refreshPlaylistItems()
   }
@@ -7619,6 +7666,13 @@ class PlayerViewModel(
           // Load metadata only when the playlist sheet is actually in use.
           loadPlaylistMetadataAsync(updatedItems)
         }
+      } else if (PlaybackSession.queue.value.items
+          .isEmpty()
+      ) {
+        // Removing the last queued row leaves no playlist; publish that instead of keeping the
+        // rows of the queue that no longer exists.
+        metadataCache.evictAll()
+        _playlistItems.value = emptyList()
       }
     }
   }
@@ -7762,20 +7816,36 @@ class PlayerViewModel(
   fun toggleShuffle() {
     // Shuffle is remembered separately per media kind: toggling while audio is current flips audio
     // shuffle, while video flips video shuffle. The effective flag drives the queue and UI.
-    val kind = PlaybackSession.queue.value.currentItem?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN
-    val was = when (kind) {
-      DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value
-      DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value
-      else -> _shuffleEnabled.value
-    }
+    val current = PlaybackSession.queue.value.currentItem
+    if (current?.audiobook != null) return
+    val kind = current?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN
+    val was =
+      when (kind) {
+        DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value
+        DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value
+        else -> _shuffleEnabled.value
+      }
     val next = !was
     when (kind) {
-      DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value = next
-      DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value = next
-      else -> _shuffleEnabled.value = next
+      DeclaredPlaybackMediaKind.AUDIO -> {
+        _audioShuffleEnabled.value = next
+        playerPreferences.audioShuffleEnabled.set(next)
+      }
+      DeclaredPlaybackMediaKind.VIDEO -> {
+        _videoShuffleEnabled.value = next
+        playerPreferences.videoShuffleEnabled.set(next)
+      }
+      else -> {
+        // The kind is not known yet, so let both kinds inherit this choice; applying it to only
+        // one later would undo the toggle as soon as the file reports its type.
+        _audioShuffleEnabled.value = next
+        _videoShuffleEnabled.value = next
+        playerPreferences.audioShuffleEnabled.set(next)
+        playerPreferences.videoShuffleEnabled.set(next)
+      }
     }
-    playerPreferences.audioShuffleEnabled.set(_audioShuffleEnabled.value)
-    playerPreferences.videoShuffleEnabled.set(_videoShuffleEnabled.value)
+    // Keep the legacy flag as the last effective choice for launches that predate the media kind.
+    playerPreferences.shuffleEnabled.set(next)
     _shuffleEnabled.value = next
     PlaybackSession.setShuffleEnabled(next)
 

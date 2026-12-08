@@ -477,6 +477,12 @@ class PlayerPreferences(
       if (!pipOnBack.isSet()) pipOnBack.set(!pipOnHomeGestureOnly.get())
       pipOnHomeGestureOnly.delete()
     }
+
+    // Versions before per-kind shuffle stored a single flag. Seed each kind from it once; a
+    // per-kind value that already exists (including one restored from a backup) always wins.
+    val legacyShuffle = shuffleEnabled.get()
+    if (!audioShuffleEnabled.isSet()) audioShuffleEnabled.set(legacyShuffle)
+    if (!videoShuffleEnabled.isSet()) videoShuffleEnabled.set(legacyShuffle)
   }
 
   companion object {

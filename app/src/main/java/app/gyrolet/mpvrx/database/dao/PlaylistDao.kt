@@ -248,6 +248,9 @@ interface PlaylistDao {
     filePath: String,
   ): PlaylistItemEntity?
 
+  @Query("SELECT * FROM PlaylistItemEntity WHERE id = :itemId")
+  suspend fun getPlaylistItemById(itemId: Int): PlaylistItemEntity?
+
   // M3U category / group support
   @Query(
     """

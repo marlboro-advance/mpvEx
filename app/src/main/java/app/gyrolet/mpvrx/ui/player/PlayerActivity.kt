@@ -8369,38 +8369,84 @@ class PlayerActivity :
   }
 
   /**
-   * Removes the playlist item at [index] from the local playlist.
+   * Removes the playlist item at [index] from the local playlist, the playback queue and, when it
+   * belongs to a saved playlist, from the database.
    */
   override fun removeQueueItem(index: Int) {
     if (index !in playlist.indices) return
     if (isM3uPlaylist) return
+    if (PlaybackSession.queue.value.currentItem
+        ?.audiobook != null
+    ) {
+      return
+    }
+
+    val removedCurrent = index == playlistIndex
+    val previousSize = playlist.size
 
     val mutablePlaylist = playlist.toMutableList()
     mutablePlaylist.removeAt(index)
     playlist = mutablePlaylist
 
+    // Keep every index-aligned metadata list on the same row as its URI.
+    if (networkPlaylistPaths.size == previousSize) {
+      networkPlaylistPaths = networkPlaylistPaths.toMutableList().apply { removeAt(index) }
+    }
+    if (networkPlaylistTitles.size == previousSize) {
+      networkPlaylistTitles = networkPlaylistTitles.toMutableList().apply { removeAt(index) }
+    }
+    if (networkPlaylistHeaders.size == previousSize) {
+      networkPlaylistHeaders = networkPlaylistHeaders.toMutableList().apply { removeAt(index) }
+    }
+    if (networkPlaylistArtworkUrls.size == previousSize) {
+      networkPlaylistArtworkUrls = networkPlaylistArtworkUrls.toMutableList().apply { removeAt(index) }
+    }
+
     if (playlistItems.isNotEmpty() && index in playlistItems.indices) {
       val mutableItems = playlistItems.toMutableList()
-      mutableItems.removeAt(index)
+      val removedItem = mutableItems.removeAt(index)
       playlistItems = mutableItems
 
       playlistEntity?.let { entity ->
         if (!isM3uPlaylist) {
-          val newOrder = playlistItems.map { it.id }
           lifecycleScope.launch(Dispatchers.IO) {
-            playlistRepository.reorderPlaylistItems(entity.id, newOrder)
+            runCatching {
+              playlistRepository.removeItemsFromPlaylist(listOf(removedItem))
+              // Reorder from the rows that actually survived, so a concurrent removal cannot
+              // leave a deleted item in the order being written back.
+              val remainingOrder = playlistRepository.getPlaylistItems(entity.id).map { it.id }
+              playlistRepository.reorderPlaylistItems(entity.id, remainingOrder)
+            }.onFailure { e ->
+              Log.e(TAG, "Error removing playlist item", e)
+            }
           }
         }
       }
     }
 
     playlistIndex =
-      if (playlist.isEmpty()) 0
-      else if (playlistIndex >= playlist.size) playlist.size - 1
-      else playlistIndex
+      when {
+        playlist.isEmpty() -> 0
+        removedCurrent -> index.coerceAtMost(playlist.lastIndex)
+        index < playlistIndex -> playlistIndex - 1
+        else -> playlistIndex
+      }
 
-    if (!PlaybackSession.removeQueueItem(index)) publishPlaylistToSession()
+    val queueUpdated = PlaybackSession.removeQueueItem(index)
+    if (!queueUpdated) publishPlaylistToSession()
+    when {
+      playlist.isEmpty() -> closePlayerAfterQueueEmptied()
+      // The queue now points at the next item, but nothing has loaded it yet.
+      removedCurrent -> loadPlaylistItemInternal(playlistIndex, saveCurrentPlaybackState = false)
+    }
     viewModel.refreshPlaylistItems()
+  }
+
+  private fun closePlayerAfterQueueEmptied() {
+    // finish() mutes at once and the normal teardown stops the now-empty core; there is nothing
+    // left to keep playing.
+    isUserFinishing = true
+    if (isInPictureInPictureMode) finishAndRemoveTask() else finish()
   }
 
   /**

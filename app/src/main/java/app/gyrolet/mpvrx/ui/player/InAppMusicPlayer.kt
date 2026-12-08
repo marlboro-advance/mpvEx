@@ -769,7 +769,7 @@ private class InAppMusicPlayerHost(
   }
 
   override fun removeQueueItem(index: Int) {
-    PlaybackSession.removeQueueItem(index)
+    MediaPlaybackService.removeQueueItemFromApp(index)
   }
 
   override fun hasNextQueueItem(): Boolean = PlaybackSession.hasNext()
