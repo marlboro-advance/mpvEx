@@ -26,6 +26,12 @@
 -keep class org.jsoup.** { *; }
 -keep class androidx.compose.runtime.Latch { *; }
 -keep class androidx.core.view.WindowInsetsControllerCompat* { *; }
+# Sora's EventManager dispatches by exact event class, but R8 merges look-alike
+# (CodeEditor, Boolean) event classes in release builds (LayoutStateChangeEvent has
+# no class of its own in the 3.3.0 mapping), so receivers registered for a sibling
+# event type are invoked with the wrong event instance and their bridge casts crash
+# editor construction. Keep every Sora event class distinct and unmerged.
+-keep class io.github.rosemoe.sora.event.** { *; }
 # Native code resolves bridge classes, fields and callbacks by their original JNI names/signatures.
 # Keep private members too; they are entry points that are invisible to R8's Java call graph.
 -keep class is.xyz.mpv.** { *; }

@@ -63,6 +63,7 @@ import app.gyrolet.mpvrx.utils.clipboard.SafeClipboard
 import app.gyrolet.mpvrx.utils.logging.Log
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.EditorReleaseEvent
+import io.github.rosemoe.sora.event.Event
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.Language
 import io.github.rosemoe.sora.lang.completion.CompletionHelper
@@ -78,6 +79,7 @@ import io.github.rosemoe.sora.text.CharPosition
 import io.github.rosemoe.sora.text.ContentReference
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
+import io.github.rosemoe.sora.widget.layout.WordwrapLayout
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import io.github.rosemoe.sora.widget.subscribeAlways
@@ -484,11 +486,58 @@ private fun EditorToolbarDivider() {
   )
 }
 
-private class SafeCodeEditor(
+internal class SafeCodeEditor(
   context: Context,
 ) : CodeEditor(context) {
   init {
     replaceComponent(EditorAutoCompletion::class.java, AboveCaretAutoCompletion(this))
+  }
+
+  /**
+   * Sora dispatches events to receivers registered for the event's exact class, but
+   * release R8 builds can merge look-alike event classes (for example
+   * LayoutStateChangeEvent into another `(editor, Boolean)` event), so a receiver
+   * bridge receives a sibling event instance and its cast fails with
+   * ClassCastException. That dispatch happens while the editor is still being
+   * constructed (`setText` -> `createLayout` -> `setLayoutBusy`), so letting it
+   * propagate crashes the editor screen on open. Drop only that one dispatch.
+   */
+  override fun <T : Event> dispatchEvent(event: T): Int {
+    try {
+      return super.dispatchEvent(event)
+    } catch (error: ClassCastException) {
+      Log.w(
+        "MpvScriptEditor",
+        "Dropping Sora event dispatch rejected by a receiver: ${event.javaClass.name}",
+        error,
+      )
+      return event.interceptTargets
+    }
+  }
+
+  /**
+   * Upstream `setLayoutBusy(false)` casts the current layout to WordwrapLayout when
+   * restoring the scroll position after a pinch-scale. If word wrap was just toggled
+   * and the layout has not caught up, that cast fails. Recreate the layout in
+   * non-wrapping mode to clear the busy flag, then restore wrapping.
+   */
+  override fun setLayoutBusy(busy: Boolean) {
+    if (!busy && isWordwrap && layout !is WordwrapLayout) {
+      Log.w("MpvScriptEditor", "Sora layout busy clear with non-wordwrap layout; recreating layout")
+      setWordwrap(false)
+      super.setLayoutBusy(false)
+      setWordwrap(true)
+      return
+    }
+    try {
+      super.setLayoutBusy(busy)
+    } catch (error: ClassCastException) {
+      Log.w("MpvScriptEditor", "Sora setLayoutBusy rejected; recreating layout", error)
+      if (!busy && isWordwrap) {
+        setWordwrap(false)
+        setWordwrap(true)
+      }
+    }
   }
 
   override fun copyTextToClipboard(
