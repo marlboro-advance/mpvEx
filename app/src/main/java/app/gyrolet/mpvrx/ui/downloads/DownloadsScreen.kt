@@ -359,7 +359,10 @@ object DownloadsScreen : BottomOverlayAwareScreen {
           )
         },
         dismissButton = {
-          Column {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             TextButton(onClick = {
               ytdlpEngine.remove(job.id, deleteFiles = false)
               pendingYtdlpDelete = null
@@ -386,7 +389,10 @@ object DownloadsScreen : BottomOverlayAwareScreen {
           )
         },
         dismissButton = {
-          Column {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             TextButton(
               onClick = {
                 downloadManager.remove(download, deleteFile = false)
