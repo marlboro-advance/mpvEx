@@ -131,11 +131,13 @@ fun MpvScriptEditor(
         setScrollBarEnabled(true)
         setHorizontalScrollBarEnabled(true)
         editable = true
-        colorScheme = createEditorColorScheme(isDarkTheme)
-        colorScheme.applyMpvColors(
-          colors = colors,
-          selectionBackground = selectionColors.backgroundColor.toArgb(),
-        )
+        createEditorColorScheme(isDarkTheme)?.let { scheme ->
+          colorScheme = scheme
+          scheme.applyMpvColors(
+            colors = colors,
+            selectionBackground = selectionColors.backgroundColor.toArgb(),
+          )
+        }
         setEditorLanguage(language.toTextMateLanguage())
         subscribeAlways<ContentChangeEvent> { event ->
           if (!applyingExternalText) {
@@ -166,11 +168,13 @@ fun MpvScriptEditor(
   }
 
   LaunchedEffect(isDarkTheme, colors, selectionColors) {
-    editor.colorScheme = createEditorColorScheme(isDarkTheme)
-    editor.colorScheme.applyMpvColors(
-      colors = colors,
-      selectionBackground = selectionColors.backgroundColor.toArgb(),
-    )
+    createEditorColorScheme(isDarkTheme)?.let { scheme ->
+      editor.colorScheme = scheme
+      scheme.applyMpvColors(
+        colors = colors,
+        selectionBackground = selectionColors.backgroundColor.toArgb(),
+      )
+    }
   }
 
   LaunchedEffect(language) {
@@ -585,6 +589,9 @@ private object ScriptEditorTextMate {
   @Volatile
   private var initialized = false
 
+  /** True once TextMate grammars/themes have been loaded from assets (or a failed attempt). */
+  val isInitialized: Boolean get() = initialized
+
   fun ensureInitialized(context: Context) {
     if (initialized) return
 
@@ -624,9 +631,16 @@ private object ScriptEditorTextMate {
   }
 }
 
-private fun createEditorColorScheme(isDarkTheme: Boolean): EditorColorScheme {
+private fun createEditorColorScheme(isDarkTheme: Boolean): EditorColorScheme? {
+  // TextMate assets are loaded lazily. If initialization failed (e.g. assets unavailable on the
+  // device), do not crash the editor: keep the built-in default color scheme instead of letting
+  // TextMateColorScheme.create throw on an empty ThemeRegistry.
+  if (!ScriptEditorTextMate.isInitialized) {
+    Log.w("MpvScriptEditor", "TextMate not initialized; editor uses default colors")
+    return null
+  }
   ScriptEditorTextMate.setTheme(isDarkTheme)
-  return TextMateColorScheme.create(ThemeRegistry.getInstance())
+  return runCatching { TextMateColorScheme.create(ThemeRegistry.getInstance()) }.getOrNull()
 }
 
 private fun String.toTextMateLanguage(): Language {
