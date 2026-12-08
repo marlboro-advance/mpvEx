@@ -1155,9 +1155,9 @@ class MediaPlaybackService :
     val previous = thumbnail
     lastThumbnailSource = source?.let(::WeakReference)
     thumbnail = ownedCopy
-    // Notifications are rebuilt from current state on every post, so a recycled bitmap is never
-    // parcelled again.
-    previous?.takeIf { it !== ownedCopy && !it.isRecycled }?.recycle()
+    // Never recycle the previous artwork: the MediaSession keeps the last metadata bundle and may
+    // be parcelling it on another thread (mpv END_FILE calls this off the main thread). Pixels live
+    // on the Java heap since API 26, so dropping the reference is enough.
     return previous !== ownedCopy
   }
 
@@ -2852,9 +2852,6 @@ class MediaPlaybackService :
         }
       }
 
-      thumbnail?.let {
-        if (!it.isRecycled) it.recycle()
-      }
       thumbnail = null
 
       Log.d(TAG, "Service cleanup completed")

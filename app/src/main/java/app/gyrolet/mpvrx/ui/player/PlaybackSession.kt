@@ -62,9 +62,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -150,6 +157,7 @@ class PlaybackProperty<T> internal constructor(
 @Suppress("TooManyFunctions")
 object PlaybackSession : MPVLib.EventObserver {
   private const val TAG = "PlaybackSession"
+  private const val MAIN_THREAD_READ_TIMEOUT_MS = 2_000L
   private const val SPATIAL_AUDIO_LABEL = "mpvrx-spatial"
 
   // Increase side/mid ratio without adding peak gain: each row's absolute weights sum to 1.
@@ -403,6 +411,15 @@ object PlaybackSession : MPVLib.EventObserver {
   )
 
   private val nativeLock = ReentrantLock()
+
+  // mpv_get_property waits for the core thread, which can sit behind a stuck AudioTrack binder
+  // call for seconds. Main-thread reads go through one worker with a bounded wait instead of
+  // freezing input until Android reports an ANR.
+  private val mainThreadReadExecutor =
+    Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "mpv-main-read").apply { isDaemon = true }
+    }
+  private val stalledMainThreadRead = AtomicReference<Future<*>?>(null)
   private val advancedPreferences by lazy {
     org.koin.java.KoinJavaComponent
       .get<AdvancedPreferences>(AdvancedPreferences::class.java)
@@ -2369,13 +2386,13 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun getPropertyInt(property: String): Int? {
     cachedPropertyOnMain(propInt, property)?.let { return it }
-    return withReadyCore(null) { MPVLib.getPropertyInt(property) }
+    return readProperty(property) { MPVLib.getPropertyInt(property) }
   }
 
   // mpvlib's getPropertyLong delegates through Int; string conversion preserves all 64 bits.
   fun getPropertyLong(property: String): Long? {
     cachedPropertyOnMain(propLong, property)?.let { return it }
-    return withReadyCore(null) { MPVLib.getPropertyString(property)?.toLongOrNull() }
+    return readProperty(property) { MPVLib.getPropertyString(property)?.toLongOrNull() }
   }
 
   fun setPropertyInt(
@@ -2448,7 +2465,7 @@ object PlaybackSession : MPVLib.EventObserver {
     if (property !in ambientTransformProperties) {
       cachedPropertyOnMain(propDouble, property)?.let { return it }
     }
-    return withReadyCore(null) {
+    return readProperty(property) {
       ambientVideoTransform?.get(property) ?: MPVLib.getPropertyDouble(property)
     }
   }
@@ -2477,7 +2494,7 @@ object PlaybackSession : MPVLib.EventObserver {
     if (property !in ambientTransformProperties) {
       cachedPropertyOnMain(propFloat, property)?.let { return it }
     }
-    return withReadyCore(null) {
+    return readProperty(property) {
       ambientVideoTransform?.get(property)?.toFloat() ?: MPVLib.getPropertyFloat(property)
     }
   }
@@ -2517,7 +2534,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun getPropertyBoolean(property: String): Boolean? {
     cachedPropertyOnMain(propBoolean, property)?.let { return it }
-    return withReadyCore(null) { MPVLib.getPropertyBoolean(property) }
+    return readProperty(property) { MPVLib.getPropertyBoolean(property) }
   }
 
   internal fun audiobookProgress(reachedEnd: Boolean = false): AudiobookProgress? =
@@ -2793,7 +2810,7 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun getPropertyString(property: String): String? {
     cachedPropertyOnMain(propString, property)?.let { return it }
-    return withReadyCore(null) { MPVLib.getPropertyString(property) }
+    return readProperty(property) { MPVLib.getPropertyString(property) }
   }
 
   /**
@@ -2819,7 +2836,7 @@ object PlaybackSession : MPVLib.EventObserver {
     return host == "127.0.0.1" || host == "localhost" || host == "0.0.0.0" || host == "::1"
   }
 
-  fun getPropertyNode(property: String): MPVNode? = withReadyCore(null) { MPVLib.getPropertyNode(property) }
+  fun getPropertyNode(property: String): MPVNode? = readProperty(property) { MPVLib.getPropertyNode(property) }
 
   /**
    * Runs [block] atomically against [generation]'s loaded file.
@@ -4217,6 +4234,29 @@ object PlaybackSession : MPVLib.EventObserver {
       if (!nativeCoreReady) return@withLock default
       block()
     }
+
+  private fun <T> readProperty(
+    property: String,
+    read: () -> T?,
+  ): T? {
+    if (Looper.myLooper() != Looper.getMainLooper() || nativeLock.isHeldByCurrentThread) {
+      return withReadyCore(null, read)
+    }
+    stalledMainThreadRead.get()?.let { stalled ->
+      if (!stalled.isDone) return null
+      stalledMainThreadRead.compareAndSet(stalled, null)
+    }
+    val future = mainThreadReadExecutor.submit(Callable { withReadyCore(null, read) })
+    return try {
+      future.get(MAIN_THREAD_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    } catch (_: TimeoutException) {
+      stalledMainThreadRead.set(future)
+      Log.w(TAG, "mpv did not answer '$property' within ${MAIN_THREAD_READ_TIMEOUT_MS}ms; skipping main-thread read")
+      null
+    } catch (e: ExecutionException) {
+      throw e.cause ?: e
+    }
+  }
 
   private inline fun updateState(transform: (PlaybackSessionState) -> PlaybackSessionState) {
     _state.update { previous ->
