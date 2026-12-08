@@ -109,14 +109,14 @@ object RecentlyPlayedOps {
 
   /**
    * The most recent playable history entry. With [audio] set, only audio (true) or only video
-   * (false) entries are considered, so each section resumes its own last played item. When the
-   * section has no history of its own, falls back to the most recent entry of any kind.
+   * (false) entries are considered, so each section resumes only its own last played item.
+   * Returns null when that section has no history yet.
    */
   suspend fun getLastPlayedEntity(audio: Boolean? = null): app.gyrolet.mpvrx.database.entities.RecentlyPlayedEntity? {
     return withContext(Dispatchers.IO) {
       val all = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
       val matching = if (audio == null) all else all.filter { isAudioEntity(it) == audio }
-      val recent = matching.ifEmpty { all }
+      val recent = matching
       for (entity in recent) {
         val path = entity.filePath
         val mediaStoreRow = mediaStoreRow(path)

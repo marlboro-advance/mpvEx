@@ -486,10 +486,11 @@ data class VideoListScreen(
                 onClick = {
                   coroutineScope.launch {
                     // Resume only within this section's media type (video vs audio) in mixed folders.
-                    val sectionVideos = sortedVideos.filter { it.isAudio == isAudio }.ifEmpty { sortedVideos }
+                    val sectionVideos = sortedVideos.filter { it.isAudio == isAudio }
                     if (scopedFolder) {
                       val lastPlayed = RecentlyPlayedOps.lastPlayedOf(sectionVideos)
-                      val startIndex = lastPlayed?.let(sortedVideos::indexOf)?.coerceAtLeast(0) ?: 0
+                      val startIndex =
+                        (lastPlayed ?: sectionVideos.firstOrNull())?.let(sortedVideos::indexOf)?.coerceAtLeast(0) ?: 0
                       if (playerPreferences.shouldBuildAutomaticQueue(sortedVideos[startIndex].isAudio)) {
                         MediaUtils.playFiles(sortedVideos, context, startIndex, "video_list")
                       } else {
@@ -504,7 +505,11 @@ data class VideoListScreen(
                     } else if (lastPlayedInFolder != null) {
                       MediaUtils.playFile(lastPlayedInFolder, context, "recently_played_button")
                     } else {
-                      MediaUtils.playFile(sortedVideosWithInfo.first().video, context, "first_video_button")
+                      MediaUtils.playFile(
+                        sectionVideos.firstOrNull() ?: sortedVideosWithInfo.first().video,
+                        context,
+                        "first_video_button",
+                      )
                     }
                   }
                 },
