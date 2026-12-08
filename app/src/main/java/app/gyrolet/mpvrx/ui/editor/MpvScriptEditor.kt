@@ -100,6 +100,7 @@ fun MpvScriptEditor(
   val latestOnContentChange by rememberUpdatedState(onContentChange)
   var applyingExternalText by remember { mutableStateOf(false) }
   var textSize by rememberSaveable { mutableStateOf(14f) }
+  var wordWrap by rememberSaveable { mutableStateOf(true) }
   var showSearch by rememberSaveable { mutableStateOf(false) }
   var findText by rememberSaveable { mutableStateOf("") }
   var replaceText by rememberSaveable { mutableStateOf("") }
@@ -119,7 +120,7 @@ fun MpvScriptEditor(
         setTextSize(textSize)
         setUndoEnabled(true)
         setTabWidth(4)
-        setWordwrap(false)
+        setWordwrap(wordWrap)
         setHighlightCurrentLine(true)
         setHighlightBracketPair(true)
         setScalable(true)
@@ -127,9 +128,9 @@ fun MpvScriptEditor(
         typefaceLineNumber = Typeface.MONOSPACE
         setPinLineNumber(true)
         // Sora's native scrollbars remain inside the editor viewport, not underneath the
-        // keyboard toolbar.
+        // keyboard toolbar. The horizontal track is only useful if wrapping is disabled.
         setScrollBarEnabled(true)
-        setHorizontalScrollBarEnabled(true)
+        setHorizontalScrollBarEnabled(!wordWrap)
         editable = true
         createEditorColorScheme(isDarkTheme)?.let { scheme ->
           colorScheme = scheme
@@ -152,6 +153,11 @@ fun MpvScriptEditor(
       editor.searcher.stopSearch()
       editor.release()
     }
+  }
+
+  LaunchedEffect(wordWrap) {
+    editor.setWordwrap(wordWrap)
+    editor.setHorizontalScrollBarEnabled(!wordWrap)
   }
 
   LaunchedEffect(textSize) {
@@ -397,6 +403,11 @@ fun MpvScriptEditor(
             onClick = { showGoToLine = !showGoToLine },
           )
           EditorToolChip(
+            label = "Wrap",
+            active = wordWrap,
+            onClick = { wordWrap = !wordWrap },
+          )
+          EditorToolChip(
             label = "Select all",
             onClick = { editor.selectAll() },
           )
@@ -624,10 +635,9 @@ private object ScriptEditorTextMate {
   }
 
   fun setTheme(isDarkTheme: Boolean) {
-    val _ =
-      runCatching {
-        ThemeRegistry.getInstance().setTheme(if (isDarkTheme) "darcula" else "quietlight")
-      }
+    runCatching {
+      ThemeRegistry.getInstance().setTheme(if (isDarkTheme) "darcula" else "quietlight")
+    }
   }
 }
 
