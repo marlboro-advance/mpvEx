@@ -1473,7 +1473,12 @@ class MediaPlaybackService :
     if (!canHandleTransportAction() || !hasSessionMedia() || item == null || item.audiobook != null) return
     val next = PlaybackSession.cycleQueuePlaybackMode() ?: return
     playerPreferences.repeatMode.set(next.repeatMode)
-    playerPreferences.shuffleEnabled.set(next.shuffleEnabled)
+    val kind = item.declaredMediaKind()
+    when (kind) {
+      DeclaredPlaybackMediaKind.AUDIO -> playerPreferences.audioShuffleEnabled.set(next.shuffleEnabled)
+      DeclaredPlaybackMediaKind.VIDEO -> playerPreferences.videoShuffleEnabled.set(next.shuffleEnabled)
+      else -> playerPreferences.shuffleEnabled.set(next.shuffleEnabled)
+    }
   }
 
   /** Saved like the player's shuffle button, which a player opened next applies again. Only a playlist shuffles. */
@@ -1485,7 +1490,12 @@ class MediaPlaybackService :
       return
     }
     PlaybackSession.setShuffleEnabled(enabled)
-    playerPreferences.shuffleEnabled.set(enabled)
+    val kind = queue.currentItem?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN
+    when (kind) {
+      DeclaredPlaybackMediaKind.AUDIO -> playerPreferences.audioShuffleEnabled.set(enabled)
+      DeclaredPlaybackMediaKind.VIDEO -> playerPreferences.videoShuffleEnabled.set(enabled)
+      else -> playerPreferences.shuffleEnabled.set(enabled)
+    }
   }
 
   /** Repeat as the player's button offers it: repeat all needs a playlist, so one file repeats itself. */

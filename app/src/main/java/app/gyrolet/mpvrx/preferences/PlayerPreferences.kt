@@ -167,6 +167,8 @@ class PlayerPreferences(
 
   val repeatMode = preferenceStore.getEnum("repeat_mode", RepeatMode.OFF)
   val shuffleEnabled = preferenceStore.getBoolean("shuffle_enabled", false)
+  val audioShuffleEnabled = preferenceStore.getBoolean("shuffle_enabled_audio", false)
+  val videoShuffleEnabled = preferenceStore.getBoolean("shuffle_enabled_video", false)
 
   val playbackNotificationMode = preferenceStore.getEnum("playback_notification_mode", PlaybackNotificationMode.All)
 

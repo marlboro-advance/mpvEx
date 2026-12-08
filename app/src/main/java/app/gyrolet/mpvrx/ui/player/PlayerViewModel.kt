@@ -2626,6 +2626,12 @@ class PlayerViewModel(
   private val _shuffleEnabled = MutableStateFlow(false)
   val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
 
+  // Separate shuffle memory per media kind: audio and video remember their own shuffle state.
+  private val _audioShuffleEnabled = MutableStateFlow(false)
+  val audioShuffleEnabled: StateFlow<Boolean> = _audioShuffleEnabled.asStateFlow()
+  private val _videoShuffleEnabled = MutableStateFlow(false)
+  val videoShuffleEnabled: StateFlow<Boolean> = _videoShuffleEnabled.asStateFlow()
+
   // A-B Loop state — combined for atomic updates
   data class ABLoopState(
     val a: Double? = null,
@@ -3133,8 +3139,29 @@ class PlayerViewModel(
     } else {
       _repeatMode.value = playerPreferences.repeatMode.get()
       _shuffleEnabled.value = playerPreferences.shuffleEnabled.get()
+      _audioShuffleEnabled.value = playerPreferences.audioShuffleEnabled.get()
+      _videoShuffleEnabled.value = playerPreferences.videoShuffleEnabled.get()
       PlaybackSession.setRepeatMode(_repeatMode.value)
       PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
+    }
+
+    // Keep the effective shuffle flag in sync with the current media kind's remembered shuffle so the
+    // toggle reflects audio vs. video shuffle independently.
+    viewModelScope.launch(playbackStateDispatcher) {
+      PlaybackSession.queue
+        .map { it.currentItem?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN }
+        .distinctUntilChanged()
+        .collect { kind ->
+          val kindShuffle = when (kind) {
+            DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value
+            DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value
+            else -> _shuffleEnabled.value
+          }
+          if (_shuffleEnabled.value != kindShuffle) {
+            _shuffleEnabled.value = kindShuffle
+            PlaybackSession.setShuffleEnabled(kindShuffle)
+          }
+        }
     }
 
     // Observe volume boost cap changes to enforce limits dynamically (in PiP)
@@ -7733,17 +7760,30 @@ class PlayerViewModel(
   }
 
   fun toggleShuffle() {
-    _shuffleEnabled.value = !PlaybackSession.queue.value.shuffleEnabled
-
-    // Persist the shuffle state
-    playerPreferences.shuffleEnabled.set(_shuffleEnabled.value)
-    PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
+    // Shuffle is remembered separately per media kind: toggling while audio is current flips audio
+    // shuffle, while video flips video shuffle. The effective flag drives the queue and UI.
+    val kind = PlaybackSession.queue.value.currentItem?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN
+    val was = when (kind) {
+      DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value
+      DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value
+      else -> _shuffleEnabled.value
+    }
+    val next = !was
+    when (kind) {
+      DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value = next
+      DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value = next
+      else -> _shuffleEnabled.value = next
+    }
+    playerPreferences.audioShuffleEnabled.set(_audioShuffleEnabled.value)
+    playerPreferences.videoShuffleEnabled.set(_videoShuffleEnabled.value)
+    _shuffleEnabled.value = next
+    PlaybackSession.setShuffleEnabled(next)
 
     // Notify activity to handle shuffle state change
-    host?.onQueueShuffleChanged(_shuffleEnabled.value)
+    host?.onQueueShuffleChanged(next)
 
     // Show overlay update instead of toast
-    playerUpdate.value = PlayerUpdates.Shuffle(_shuffleEnabled.value)
+    playerUpdate.value = PlayerUpdates.Shuffle(next)
   }
 
   // ==================== A-B Loop ====================
