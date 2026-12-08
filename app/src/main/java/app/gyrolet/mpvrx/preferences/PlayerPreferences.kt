@@ -166,6 +166,8 @@ class PlayerPreferences(
   val customOutroKeywords = preferenceStore.getString("custom_outro_keywords", "")
 
   val repeatMode = preferenceStore.getEnum("repeat_mode", RepeatMode.OFF)
+  val audioRepeatMode = preferenceStore.getEnum("repeat_mode_audio", RepeatMode.OFF)
+  val videoRepeatMode = preferenceStore.getEnum("repeat_mode_video", RepeatMode.OFF)
   val shuffleEnabled = preferenceStore.getBoolean("shuffle_enabled", false)
   val audioShuffleEnabled = preferenceStore.getBoolean("shuffle_enabled_audio", false)
   val videoShuffleEnabled = preferenceStore.getBoolean("shuffle_enabled_video", false)
@@ -483,6 +485,11 @@ class PlayerPreferences(
     val legacyShuffle = shuffleEnabled.get()
     if (!audioShuffleEnabled.isSet()) audioShuffleEnabled.set(legacyShuffle)
     if (!videoShuffleEnabled.isSet()) videoShuffleEnabled.set(legacyShuffle)
+
+    // Same seeding for repeat: versions before per-kind repeat stored a single mode.
+    val legacyRepeat = repeatMode.get()
+    if (!audioRepeatMode.isSet()) audioRepeatMode.set(legacyRepeat)
+    if (!videoRepeatMode.isSet()) videoRepeatMode.set(legacyRepeat)
   }
 
   companion object {

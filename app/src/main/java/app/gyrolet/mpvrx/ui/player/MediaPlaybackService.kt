@@ -1513,8 +1513,14 @@ class MediaPlaybackService :
     playerPreferences.repeatMode.set(next.repeatMode)
     val kind = item.declaredMediaKind()
     when (kind) {
-      DeclaredPlaybackMediaKind.AUDIO -> playerPreferences.audioShuffleEnabled.set(next.shuffleEnabled)
-      DeclaredPlaybackMediaKind.VIDEO -> playerPreferences.videoShuffleEnabled.set(next.shuffleEnabled)
+      DeclaredPlaybackMediaKind.AUDIO -> {
+        playerPreferences.audioRepeatMode.set(next.repeatMode)
+        playerPreferences.audioShuffleEnabled.set(next.shuffleEnabled)
+      }
+      DeclaredPlaybackMediaKind.VIDEO -> {
+        playerPreferences.videoRepeatMode.set(next.repeatMode)
+        playerPreferences.videoShuffleEnabled.set(next.shuffleEnabled)
+      }
       else -> Unit
     }
     playerPreferences.shuffleEnabled.set(next.shuffleEnabled)
@@ -1550,7 +1556,15 @@ class MediaPlaybackService :
         else -> requested
       }
     PlaybackSession.setRepeatMode(mode)
-    if (!audiobook) playerPreferences.repeatMode.set(mode)
+    if (!audiobook) {
+      playerPreferences.repeatMode.set(mode)
+      val kind = queue.currentItem?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN
+      when (kind) {
+        DeclaredPlaybackMediaKind.AUDIO -> playerPreferences.audioRepeatMode.set(mode)
+        DeclaredPlaybackMediaKind.VIDEO -> playerPreferences.videoRepeatMode.set(mode)
+        else -> Unit
+      }
+    }
     publishRepeatMode(mode)
   }
 
