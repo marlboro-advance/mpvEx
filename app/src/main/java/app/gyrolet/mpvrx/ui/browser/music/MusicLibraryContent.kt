@@ -729,8 +729,7 @@ fun MusicLibraryContent(
                       ).focusableWhen(isFabShouldBeVisible)
                       .pointerInput(quickPlayFabDirect) {
                         if (!quickPlayFabDirect) return@pointerInput
-                        // Watch in the Initial pass so the button's own click handling can't hide
-                        // the press from us.
+                        // Watch in the Initial pass so the button's own click handling can't hide the press.
                         awaitEachGesture {
                           awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                           val up =
