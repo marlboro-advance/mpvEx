@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -280,12 +281,26 @@ internal fun ScreenNavDisplay(
             backGestureHeld ||
             enterExit.isRunning ||
             enterExit.currentState != enterExit.targetState
+        // A see-through entry lets the page beneath show through its transparent background for
+        // the whole transition, not only where the leaving page has moved away: the previous
+        // page flashes through it (worst on the first frame of a Back preview). Back every
+        // transitioning see-through entry with the wallpaper, for every back style; fading it
+        // out with the page keeps fade-through transitions unchanged.
         val wallpaperBacking =
-          if (backsMovingPages && !entryOpaque && transitionInProgress) {
+          if (wallpaperSeeThrough && !entryOpaque && transitionInProgress) {
             Modifier.drawBehind { PlayerSheetTransitions.drawAppWallpaper(this, view, surfaceBackground) }
           } else {
             Modifier
           }
+        // An entering page is composed before NavDisplay applies its enter transform (offset /
+        // alpha) to it, drawing one frame at identity over the page beneath (the entering page
+        // flashing in on top). Hold still-entering pages transparent through that first frame;
+        // the effect below lifts it from the next frame, when the transform is in place. A held
+        // Back gesture stays in PreEnter, so the preview still runs from that next frame on.
+        var enteringFirstFrame by remember(route) { mutableStateOf(true) }
+        LaunchedEffect(route) { enteringFirstFrame = false }
+        val hideEnteringFirstFrame =
+          enteringFirstFrame && enterExit.currentState == EnterExitState.PreEnter
         // The screen Back is taking away, from the first frame of a gesture until it has left.
         val leaving =
           route !in backStack ||
@@ -319,6 +334,7 @@ internal fun ScreenNavDisplay(
           Surface(
             Modifier
               .fillMaxSize()
+              .graphicsLayer { alpha = if (hideEnteringFirstFrame) 0f else 1f }
               .backNavigationCard(
                 view = view,
                 host = hostBounds,
