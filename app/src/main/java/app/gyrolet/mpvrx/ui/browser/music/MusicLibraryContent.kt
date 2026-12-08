@@ -15,6 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,6 +85,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -711,17 +713,41 @@ fun MusicLibraryContent(
                 tooltip = { PlainTooltip { Text(stringResource(R.string.ui_toggle_menu)) } },
                 state = rememberTooltipState(),
               ) {
+                // Direct mode: tap plays all songs, long press resumes the last audio.
+                var fabLongPressed by remember { mutableStateOf(false) }
                 ToggleFloatingActionButton(
                   modifier =
                     Modifier
                       .animateFloatingActionButton(
                         visible = isFabShouldBeVisible,
                         alignment = Alignment.BottomEnd,
-                      ).focusableWhen(isFabShouldBeVisible),
+                      ).focusableWhen(isFabShouldBeVisible)
+                      .pointerInput(quickPlayFabDirect) {
+                        if (quickPlayFabDirect) {
+                          detectTapGestures(
+                            onLongPress = {
+                              fabLongPressed = true
+                              scope.launch {
+                                val last = RecentlyPlayedOps.getLastPlayedEntity(audio = true)
+                                if (last != null) {
+                                  MediaUtils.playFile(last.filePath, context, "recently_played_button")
+                                } else {
+                                  musicViewModel.playAllSongs(context, songs, shuffle = false)
+                                }
+                              }
+                            },
+                          )
+                        }
+                      },
                   checked = isFabExpanded.value && !quickPlayFabDirect,
                   onCheckedChange = {
                     if (quickPlayFabDirect) {
-                      musicViewModel.playAllSongs(context, songs, shuffle = false)
+                      // The release after a long press also reports a click; skip it.
+                      if (fabLongPressed) {
+                        fabLongPressed = false
+                      } else {
+                        musicViewModel.playAllSongs(context, songs, shuffle = false)
+                      }
                     } else {
                       isFabExpanded.value = !isFabExpanded.value
                     }
