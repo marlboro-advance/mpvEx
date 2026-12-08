@@ -712,6 +712,8 @@ fun MusicLibraryContent(
                   ),
                 tooltip = { PlainTooltip { Text(stringResource(R.string.ui_toggle_menu)) } },
                 state = rememberTooltipState(),
+                // The tooltip would swallow the long press that resumes the last audio.
+                enableUserInput = !quickPlayFabDirect,
               ) {
                 // Direct mode: tap plays all songs, long press resumes the last audio.
                 var fabLongPressed by remember { mutableStateOf(false) }
