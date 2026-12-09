@@ -94,8 +94,6 @@ object LiquidControlColors {
     @Composable get() = MaterialTheme.colorScheme.primary
   val content: Color
     @Composable get() = MaterialTheme.colorScheme.onSurface
-  val disabledContent: Color
-    @Composable get() = content.copy(alpha = PlayerButtonAlpha.DISABLED_CONTENT)
   val surface: Color
     @Composable get() =
       MaterialTheme.colorScheme.surfaceContainerHigh.copy(
@@ -103,8 +101,6 @@ object LiquidControlColors {
       )
   val selectedSurface: Color
     @Composable get() = accent.copy(alpha = PlayerButtonAlpha.SELECTED_GLASS_CONTAINER)
-  val inactiveTrack: Color
-    @Composable get() = content.copy(alpha = 0.2f)
 }
 
 data class LiquidGlassSettings(

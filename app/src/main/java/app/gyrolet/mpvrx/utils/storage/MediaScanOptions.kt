@@ -44,9 +44,6 @@ data class MediaScanOptions(
   val scanHiddenFolders: Boolean
     get() = activeHiddenMarkerNames.isNotEmpty() || includeDotFolders
 
-  val excludeNoMediaFolders: Boolean
-    get() = !includeNoMediaFolders
-
   val cacheKey: String
     get() {
       val markers = normalizedHiddenFolderMarkerNames.sorted().joinToString("") { "${it.length}:$it" }

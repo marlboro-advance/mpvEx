@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.database.repository.SecureFolderRepository
@@ -85,6 +87,7 @@ import app.gyrolet.mpvrx.ui.browser.cards.VideoCardUiConfig
 import app.gyrolet.mpvrx.ui.browser.cards.mediaSelectionNeighbors
 import app.gyrolet.mpvrx.ui.browser.components.BrowserBottomBar
 import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBar
+import app.gyrolet.mpvrx.ui.browser.components.BrowserTopBarActionButton
 import app.gyrolet.mpvrx.ui.browser.components.ExpressiveScrollBar
 import app.gyrolet.mpvrx.ui.browser.components.fastScrollGlyph
 import app.gyrolet.mpvrx.ui.browser.components.mediaItemMotion
@@ -110,6 +113,7 @@ import app.gyrolet.mpvrx.ui.browser.states.LoadingState
 import app.gyrolet.mpvrx.ui.components.InlineSearchBar
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.securefolder.SecureConfirmDialog
 import app.gyrolet.mpvrx.ui.securefolder.SecureFolderGateScreen
 import app.gyrolet.mpvrx.ui.securefolder.SecureFolderProgressDialog
@@ -126,9 +130,12 @@ import app.gyrolet.mpvrx.utils.media.MediaUtils
 import app.gyrolet.mpvrx.utils.media.OpenDocumentTreeContract
 import app.gyrolet.mpvrx.utils.media.ScopedHiddenFolderScanner
 import app.gyrolet.mpvrx.utils.sort.SortUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import java.io.File
@@ -143,6 +150,8 @@ data class VideoListScreen(
   @kotlinx.serialization.Transient val onBack: (() -> Unit)? = null,
   val isDualPane: Boolean = false,
   val isAudio: Boolean = false,
+  val songToLocateOnOpen: String? = null,
+  @kotlinx.serialization.Transient val onSongLocationHandled: (() -> Unit)? = null,
 ) : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3ExpressiveApi::class)
   @Composable
@@ -176,7 +185,6 @@ data class VideoListScreen(
     val videos by viewModel.videos.collectAsState()
     val videosWithPlaybackInfo by viewModel.videosWithPlaybackInfo.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
-    val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsState()
     val lastPlayedInFolderPath by viewModel.lastPlayedInFolderPath.collectAsState()
     val videosWereDeletedOrMoved by viewModel.videosWereDeletedOrMoved.collectAsState()
     val archiveFolder = remember(bucketId) { ZipArchiveMedia.isBrowserPath(bucketId) }
@@ -224,6 +232,51 @@ data class VideoListScreen(
           sortedVideosWithInfo.filter { it.video.id in matchingVideoIds }
         }
       }
+
+    val playingSource =
+      if (isAudio) {
+        val sourceFlow = remember { PlaybackSession.state.map { it.currentItem?.originalUri } }
+        sourceFlow.collectAsStateWithLifecycle(initialValue = PlaybackSession.state.value.currentItem?.originalUri).value
+      } else {
+        null
+      }
+    val highlightedSongSource =
+      remember(playingSource, sortedVideos) {
+        playingSource?.takeIf { source -> sortedVideos.any { RecentlyPlayedOps.matchesVideoPath(source, it) } }
+      }
+    val latestDisplayedVideos by rememberUpdatedState(displayedVideosWithInfo)
+    var pendingSongLocation by rememberSaveable(songToLocateOnOpen) { mutableStateOf(songToLocateOnOpen) }
+    var songKeyToReveal by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingSongLocation, isLoading, sortedVideos) {
+      val source = pendingSongLocation ?: return@LaunchedEffect
+      if (isLoading) return@LaunchedEffect
+      val video = withContext(Dispatchers.IO) {
+        val localPath = RecentlyPlayedOps.localPathForKey(source)
+        sortedVideos.firstOrNull { RecentlyPlayedOps.matchesVideoPath(source, it) || it.path == localPath }
+      }
+      if (video == null) {
+        Toast.makeText(context, R.string.music_now_playing_not_in_folder, Toast.LENGTH_SHORT).show()
+      } else {
+        if (latestDisplayedVideos.none { it.video.stableListKey == video.stableListKey }) {
+          internalIsSearching = false
+          internalSearchQuery = ""
+        }
+        songKeyToReveal = video.stableListKey
+      }
+      pendingSongLocation = null
+      onSongLocationHandled?.invoke()
+    }
+
+    @Composable
+    fun LocatePlayingSongButton() {
+      if (playingSource != null) {
+        BrowserTopBarActionButton(
+          icon = Icons.RoundedFilled.Audiotrack,
+          contentDescription = stringResource(R.string.music_locate_now_playing),
+          onClick = { pendingSongLocation = PlaybackSession.state.value.currentItem?.originalUri },
+        )
+      }
+    }
 
     LaunchedEffect(internalIsSearching) {
       if (internalIsSearching) focusRequester.requestFocus()
@@ -396,13 +449,16 @@ data class VideoListScreen(
                 Icon(Icons.RoundedFilled.Search, contentDescription = stringResource(R.string.settings_search_title))
               },
               trailingIcon = {
-                IconButton(
-                  onClick = {
-                    internalIsSearching = false
-                    internalSearchQuery = ""
-                  },
-                ) {
-                  Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
+                Row {
+                  LocatePlayingSongButton()
+                  IconButton(
+                    onClick = {
+                      internalIsSearching = false
+                      internalSearchQuery = ""
+                    },
+                  ) {
+                    Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
+                  }
                 }
               },
               shape =
@@ -430,6 +486,7 @@ data class VideoListScreen(
               onCancelSelection = { selectionManager.clear() },
               onSortClick = { sortDialogOpen.value = true },
               onSearchClick = { internalIsSearching = true },
+              postSearchActions = { LocatePlayingSongButton() },
               onSettingsClick =
                 if (isDualPane) {
                   null
@@ -533,7 +590,10 @@ data class VideoListScreen(
             videosWithInfo = displayedVideosWithInfo,
             isLoading = isLoading && videos.isEmpty(),
             isRefreshing = isRefreshing,
-            recentlyPlayedFilePath = lastPlayedInFolderPath ?: recentlyPlayedFilePath,
+            recentlyPlayedFilePath = lastPlayedInFolderPath,
+            highlightedSongSource = highlightedSongSource,
+            songKeyToReveal = songKeyToReveal,
+            onSongRevealed = { songKeyToReveal = null },
             videosWereDeletedOrMoved = videosWereDeletedOrMoved,
             autoScrollToLastPlayed = autoScrollToLastPlayed,
             onRefresh = { viewModel.refresh() },
@@ -854,6 +914,9 @@ internal fun VideoListContent(
   onFabExpandedChange: (Boolean) -> Unit = {},
   isDualPane: Boolean = false,
   pinnedVideoPaths: Set<String> = emptySet(),
+  highlightedSongSource: String? = null,
+  songKeyToReveal: String? = null,
+  onSongRevealed: () -> Unit = {},
 ) {
   val archiveFolder = remember(folderId) { ZipArchiveMedia.isBrowserPath(folderId) }
   val swipeScope = rememberCoroutineScope()
@@ -1054,6 +1117,19 @@ internal fun VideoListContent(
             initialFirstVisibleItemIndex = initialScrollIndex,
           )
 
+        LaunchedEffect(songKeyToReveal, videosWithInfo, mediaLayoutMode) {
+          val key = songKeyToReveal ?: return@LaunchedEffect
+          val index = videosWithInfo.indexOfFirst { it.video.stableListKey == key }
+          if (index >= 0) {
+            if (mediaLayoutMode == MediaLayoutMode.LIST) {
+              listState.requestScrollToItem(index)
+            } else {
+              gridState.requestScrollToItem(index)
+            }
+            onSongRevealed()
+          }
+        }
+
         val latestVideosWithInfo by rememberUpdatedState(videosWithInfo)
         val thumbnailListKey =
           remember(videosWithInfo) {
@@ -1179,7 +1255,9 @@ internal fun VideoListContent(
                   contentType = { "video_item" },
                 ) { index ->
                   val videoWithInfo = videosWithInfo[index]
-                  val isRecentlyPlayed = RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoWithInfo.video)
+                  val isRecentlyPlayed =
+                    RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoWithInfo.video) ||
+                      RecentlyPlayedOps.matchesVideoPath(highlightedSongSource, videoWithInfo.video)
 
                   VideoCard(
                     video = videoWithInfo.video,
@@ -1250,7 +1328,9 @@ internal fun VideoListContent(
                   contentType = { "video_item" },
                 ) { index ->
                   val videoWithInfo = videosWithInfo[index]
-                  val isRecentlyPlayed = RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoWithInfo.video)
+                  val isRecentlyPlayed =
+                    RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoWithInfo.video) ||
+                      RecentlyPlayedOps.matchesVideoPath(highlightedSongSource, videoWithInfo.video)
 
                   VideoCard(
                     video = videoWithInfo.video,

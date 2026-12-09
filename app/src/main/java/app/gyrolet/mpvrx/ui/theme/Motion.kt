@@ -108,7 +108,6 @@ object AppMotion {
 
   val ReducedAlpha: SpringSpec<Float> = noBounce(stiffness = Spring.StiffnessMedium)
   val ReducedOffset: SpringSpec<IntOffset> = noBounce(stiffness = Spring.StiffnessMedium)
-  val ReducedIntSize: SpringSpec<IntSize> = noBounce(stiffness = Spring.StiffnessMedium)
   val ReducedDp: SpringSpec<Dp> = noBounce(stiffness = Spring.StiffnessMedium)
 
   /** IntSize-specific spring for expandVertically/shrinkVertically animations. */

@@ -24,6 +24,7 @@ import app.gyrolet.mpvrx.preferences.FoldersPreferences
 import app.gyrolet.mpvrx.repository.MediaFileRepository
 import app.gyrolet.mpvrx.ui.browser.base.BaseBrowserViewModel
 import app.gyrolet.mpvrx.ui.player.PlaybackIdentity
+import app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
 import app.gyrolet.mpvrx.utils.logging.Log
 import app.gyrolet.mpvrx.utils.media.MediaLibraryEvents
 import app.gyrolet.mpvrx.utils.media.MetadataRetrieval
@@ -42,6 +43,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -106,6 +109,10 @@ class FileSystemBrowserViewModel(
   // Similar to Fossify's final sorted items list
   private val _items = MutableStateFlow<List<FileSystemItem>>(emptyList())
   val items: StateFlow<List<FileSystemItem>> = _items.asStateFlow()
+  val recentlyPlayedFilePath =
+    RecentlyPlayedOps
+      .observeLastPlayedVideoPath(items.map { listing -> listing.filterIsInstance<FileSystemItem.VideoFile>().map { it.video } })
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   // Video playback progress map - similar to Fossify's playback tracking
   private val _videoFilesWithPlayback = MutableStateFlow<Map<Long, Float>>(emptyMap())

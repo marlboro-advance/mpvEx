@@ -4,7 +4,6 @@
 
 package app.gyrolet.mpvrx.ui.browser.music
 
-import android.app.Application
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
@@ -152,9 +151,9 @@ import app.gyrolet.mpvrx.ui.browser.dialogs.toPlaylistCandidates
 import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
 import app.gyrolet.mpvrx.ui.browser.fab.FabScrollHelper
 import app.gyrolet.mpvrx.ui.browser.folderlist.FolderListScreen
-import app.gyrolet.mpvrx.ui.browser.jellyfin.JellyfinViewModel
 import app.gyrolet.mpvrx.ui.browser.playlist.PlaylistDetailScreen
 import app.gyrolet.mpvrx.ui.browser.selection.rememberSelectionManager
+import app.gyrolet.mpvrx.ui.components.AppToast
 import app.gyrolet.mpvrx.ui.components.InlineSearchBar
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
@@ -210,12 +209,14 @@ private fun MusicSong.toVideo(): Video =
     isAudio = true,
   )
 
+private fun MusicSong.matchesPlaybackSource(source: String): Boolean =
+  RecentlyPlayedOps.matchesMediaPath(source, path, uri)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MusicLibraryContent(
   modifier: Modifier = Modifier,
   musicViewModel: MusicLibraryViewModel = viewModel(),
-  jellyfinViewModel: JellyfinViewModel? = null,
   navidromeViewModel: app.gyrolet.mpvrx.ui.browser.navidrome.NavidromeViewModel? = null,
 ) {
   val context = LocalContext.current
@@ -224,16 +225,6 @@ fun MusicLibraryContent(
   val navigationHaptics =
     app.gyrolet.mpvrx.ui.utils
       .rememberAppHaptics()
-
-  val jfViewModel: JellyfinViewModel =
-    jellyfinViewModel
-      ?: viewModel(factory = JellyfinViewModel.factory(context.applicationContext as Application))
-  val jellyfinUiState by jfViewModel.uiState.collectAsStateWithLifecycle()
-  val hasJellyfinMusicLibrary = jellyfinUiState.hasMusicLibrary
-
-  val navidromeRepository = koinInject<app.gyrolet.mpvrx.repository.NavidromeRepository>()
-  val navidromeServers by navidromeRepository.allServers.collectAsState(initial = emptyList())
-  val hasNavidromeServer = navidromeServers.isNotEmpty()
 
   val selectedTab by musicViewModel.selectedTab.collectAsState()
   val searchQuery by musicViewModel.searchQuery.collectAsState()
@@ -253,7 +244,6 @@ fun MusicLibraryContent(
   val selectedAlbum by musicViewModel.selectedAlbum.collectAsState()
   val selectedArtist by musicViewModel.selectedArtist.collectAsState()
   val recentlyPlayedFilePath by musicViewModel.recentlyPlayedFilePath.collectAsState()
-  val isPlaybackActive by musicViewModel.isPlaybackActive.collectAsState()
 
   val browserPreferences = koinInject<BrowserPreferences>()
   val mediaServerPreferences = koinInject<MediaServerPreferences>()
@@ -402,6 +392,8 @@ fun MusicLibraryContent(
 
   val songsListState = rememberLazyListState()
   val songsGridState = rememberLazyGridState()
+  var songToLocate by remember { mutableStateOf<Long?>(null) }
+  var folderSongToLocate by remember { mutableStateOf<String?>(null) }
   val albumsListState = rememberLazyListState()
   val albumsGridState = rememberLazyGridState()
   val artistsListState = rememberLazyListState()
@@ -410,6 +402,48 @@ fun MusicLibraryContent(
   val playlistsGridState = rememberLazyGridState()
 
   val activeTab = visibleTabs.getOrNull(pagerState.currentPage) ?: MusicTab.SONGS
+  LaunchedEffect(songToLocate, songs, viewMode, activeTab) {
+    val songId = songToLocate ?: return@LaunchedEffect
+    if (activeTab != MusicTab.SONGS) {
+      songToLocate = null
+      return@LaunchedEffect
+    }
+    val index = songs.indexOfFirst { it.id == songId }
+    if (index >= 0) {
+      if (viewMode == MusicViewMode.GRID) {
+        songsGridState.requestScrollToItem(index)
+      } else {
+        songsListState.requestScrollToItem(index)
+      }
+      songToLocate = null
+    }
+  }
+
+  fun locatePlayingSong(tab: MusicTab) {
+    val source = PlaybackSession.state.value.currentItem?.originalUri ?: return
+    if (tab == MusicTab.FOLDERS) {
+      folderSongToLocate = source
+      return
+    }
+    val allSongs = librarySongs
+    scope.launch {
+      val song = withContext(Dispatchers.IO) {
+        val localPath = RecentlyPlayedOps.localPathForKey(source)
+        allSongs.firstOrNull { it.matchesPlaybackSource(source) || it.path == localPath }
+      }
+      if (pagerState.currentPage != visibleTabs.indexOf(MusicTab.SONGS)) return@launch
+      if (song == null) {
+        AppToast.makeText(context, R.string.music_now_playing_not_in_library, AppToast.LENGTH_SHORT).show()
+      } else {
+        if (songs.none { it.id == song.id }) {
+          isSearchActive = false
+          musicViewModel.setSearchQuery("")
+        }
+        songToLocate = song.id
+      }
+    }
+  }
+
   val activeListState =
     when (activeTab) {
       MusicTab.SONGS -> songsListState
@@ -649,8 +683,14 @@ fun MusicLibraryContent(
               Tab(
                 selected = pagerState.currentPage == index,
                 onClick = {
-                  if (selectedTab != tab) navigationHaptics.selection(true)
-                  musicViewModel.setTab(tab)
+                  if (pagerState.settledPage == index && (tab == MusicTab.SONGS || tab == MusicTab.FOLDERS)) {
+                    if (!activeSelectionManager.isInSelectionMode) locatePlayingSong(tab)
+                  } else {
+                    songToLocate = null
+                    folderSongToLocate = null
+                    if (selectedTab != tab) navigationHaptics.selection(true)
+                    musicViewModel.setTab(tab)
+                  }
                 },
                 text = {
                   Text(
@@ -883,7 +923,6 @@ fun MusicLibraryContent(
                     songs = songs,
                     viewMode = viewMode,
                     recentlyPlayedFilePath = recentlyPlayedFilePath,
-                    isPlaybackActive = isPlaybackActive,
                     coverArtSizeDp = coverArtSizeDp,
                     gridCoverArtSizeDp = gridCoverArtSizeDp,
                     onSongClick = { song ->
@@ -973,6 +1012,14 @@ fun MusicLibraryContent(
                     audioOnly = true,
                     embedded = true,
                     searchQuery = searchQuery,
+                    songToLocate = folderSongToLocate.takeIf { pagerState.settledPage == page },
+                    onSongLocationHandled = { found ->
+                      folderSongToLocate = null
+                      if (found) {
+                        isSearchActive = false
+                        musicViewModel.setSearchQuery("")
+                      }
+                    },
                   )
               }
             }
@@ -989,7 +1036,6 @@ fun MusicLibraryContent(
             album = album,
             songs = albumSongs,
             recentlyPlayedFilePath = recentlyPlayedFilePath,
-            isPlaybackActive = isPlaybackActive,
             onDismiss = { musicViewModel.selectAlbum(null) },
             onSongClick = { song -> musicViewModel.playSong(context, song, albumSongs) },
             onSongLongClick = { song -> selectedSongForOptions = song },
@@ -1007,7 +1053,6 @@ fun MusicLibraryContent(
             artist = artist,
             songs = artistSongs,
             recentlyPlayedFilePath = recentlyPlayedFilePath,
-            isPlaybackActive = isPlaybackActive,
             onDismiss = { musicViewModel.selectArtist(null) },
             onSongClick = { song -> musicViewModel.playSong(context, song, artistSongs) },
             onSongLongClick = { song -> selectedSongForOptions = song },
@@ -1597,7 +1642,6 @@ private fun SongsTabContent(
   songs: List<MusicSong>,
   viewMode: MusicViewMode,
   recentlyPlayedFilePath: String?,
-  isPlaybackActive: Boolean = false,
   coverArtSizeDp: Int = 48,
   gridCoverArtSizeDp: Int = 145,
   onSongClick: (MusicSong) -> Unit,
@@ -1612,17 +1656,8 @@ private fun SongsTabContent(
     return
   }
 
-  // The recently-played row is written once when a song is tapped and never advances with the
-  // queue, so follow the live session item and keep it only as a fallback.
   val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
   val playingUri = sessionState.currentItem?.originalUri
-
-  fun MusicSong.isNowPlaying(): Boolean =
-    when {
-      !isPlaybackActive -> false
-      playingUri != null -> uri.toString() == playingUri || path == playingUri
-      else -> recentlyPlayedFilePath != null && path == recentlyPlayedFilePath
-    }
 
   val gridColumns by remember(gridState) {
     derivedStateOf { gridState.layoutInfo.maxSpan.coerceAtLeast(1) }
@@ -1648,7 +1683,8 @@ private fun SongsTabContent(
               mediaSelectionNeighbors(index, songs.size, gridColumns) { neighbor ->
                 selectionManager.isSelected(songs[neighbor])
               },
-            isPlaying = song.isNowPlaying(),
+            isPlaying = playingUri != null && song.matchesPlaybackSource(playingUri),
+            isRecentlyPlayed = song.path == recentlyPlayedFilePath,
             onClick = { onSongClick(song) },
             onLongClick = { onSongLongClick(song) },
           )
@@ -1673,7 +1709,8 @@ private fun SongsTabContent(
               mediaSelectionNeighbors(index, songs.size, 1) { neighbor ->
                 selectionManager.isSelected(songs[neighbor])
               },
-            isPlaying = song.isNowPlaying(),
+            isPlaying = playingUri != null && song.matchesPlaybackSource(playingUri),
+            isRecentlyPlayed = song.path == recentlyPlayedFilePath,
             coverArtSizeDp = coverArtSizeDp,
             onClick = { onSongClick(song) },
             onLongClick = { onSongLongClick(song) },
@@ -1708,6 +1745,7 @@ private fun SongGridCard(
   isSelected: Boolean = false,
   selectionNeighbors: MediaSelectionNeighbors = MediaSelectionNeighbors(),
   isPlaying: Boolean = false,
+  isRecentlyPlayed: Boolean = false,
   onClick: () -> Unit,
   onLongClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -1721,7 +1759,7 @@ private fun SongGridCard(
   val selectionColor =
     animatedSelectionColor(
       selected = isSelected,
-      unselectedColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isPlaying) 0.35f else 0f),
+      unselectedColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isPlaying || isRecentlyPlayed) 0.35f else 0f),
     )
   Card(
     modifier =
@@ -1833,6 +1871,7 @@ private fun SongListItem(
   isSelected: Boolean = false,
   selectionNeighbors: MediaSelectionNeighbors = MediaSelectionNeighbors(),
   isPlaying: Boolean = false,
+  isRecentlyPlayed: Boolean = false,
   coverArtSizeDp: Int = 48,
   onClick: () -> Unit,
   onLongClick: (() -> Unit)? = null,
@@ -1847,6 +1886,7 @@ private fun SongListItem(
     audioSong = song,
     durationSeconds = song.durationMs / 1000,
     isPlaying = isPlaying,
+    containerColor = if (isRecentlyPlayed) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else null,
     isSelected = isSelected,
     selectionNeighbors = selectionNeighbors,
     coverArtSizeDp = coverArtSizeDp,
@@ -2799,7 +2839,6 @@ private fun AlbumDetailSheet(
   album: MusicAlbum,
   songs: List<MusicSong>,
   recentlyPlayedFilePath: String?,
-  isPlaybackActive: Boolean = false,
   onDismiss: () -> Unit,
   onSongClick: (MusicSong) -> Unit,
   onSongLongClick: (MusicSong) -> Unit,
@@ -2836,15 +2875,10 @@ private fun AlbumDetailSheet(
         contentPadding = PaddingValues(top = 8.dp),
       ) {
         items(songs, key = { it.id }) { song ->
-          val isPlaying =
-            when {
-              !isPlaybackActive -> false
-              playingUri != null -> song.uri.toString() == playingUri || song.path == playingUri
-              else -> recentlyPlayedFilePath != null && song.path == recentlyPlayedFilePath
-            }
           SongListItem(
             song = song,
-            isPlaying = isPlaying,
+            isPlaying = playingUri != null && song.matchesPlaybackSource(playingUri),
+            isRecentlyPlayed = song.path == recentlyPlayedFilePath,
             onClick = { onSongClick(song) },
             onLongClick = { onSongLongClick(song) },
           )
@@ -2860,7 +2894,6 @@ private fun ArtistDetailSheet(
   artist: MusicArtist,
   songs: List<MusicSong>,
   recentlyPlayedFilePath: String?,
-  isPlaybackActive: Boolean = false,
   onDismiss: () -> Unit,
   onSongClick: (MusicSong) -> Unit,
   onSongLongClick: (MusicSong) -> Unit,
@@ -2896,15 +2929,10 @@ private fun ArtistDetailSheet(
         contentPadding = PaddingValues(top = 8.dp),
       ) {
         items(songs, key = { it.id }) { song ->
-          val isPlaying =
-            when {
-              !isPlaybackActive -> false
-              playingUri != null -> song.uri.toString() == playingUri || song.path == playingUri
-              else -> recentlyPlayedFilePath != null && song.path == recentlyPlayedFilePath
-            }
           SongListItem(
             song = song,
-            isPlaying = isPlaying,
+            isPlaying = playingUri != null && song.matchesPlaybackSource(playingUri),
+            isRecentlyPlayed = song.path == recentlyPlayedFilePath,
             onClick = { onSongClick(song) },
             onLongClick = { onSongLongClick(song) },
           )

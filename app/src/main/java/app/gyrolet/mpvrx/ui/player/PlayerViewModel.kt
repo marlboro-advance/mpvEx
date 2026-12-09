@@ -563,7 +563,6 @@ class PlayerViewModel(
         )
       },
     )
-  val introDbStatus: StateFlow<IntroDbStatus> = _introDbStatus.asStateFlow()
 
   // Media Search / Autocomplete
   private val _mediaSearchResults =
@@ -1306,9 +1305,6 @@ class PlayerViewModel(
       session.currentItem?.let { it.audiobook == null } == true &&
       !isLiveMedia.value &&
       (_abLoopState.value.a == null || _abLoopState.value.b == null)
-
-  // Audio player UI state
-  val albumArtBounds = MutableStateFlow<android.graphics.Rect?>(null)
 
   // The style and artwork/visualizer display choice are persisted via audioPreferences.
   val showVisualizerInAudioPlayer = MutableStateFlow(audioPreferences.showAudioVisualizer.get())
@@ -2562,7 +2558,6 @@ class PlayerViewModel(
   var currentMediaTitle: String = ""
   private var lastAutoSelectedMediaTitle: String? = null
   private val _videoHash = MutableStateFlow<String?>(null)
-  val videoHash: StateFlow<String?> = _videoHash.asStateFlow()
   private var videoHashJob: Job? = null
 
   @Volatile
@@ -2758,7 +2753,6 @@ class PlayerViewModel(
   @Volatile private var thermalHeadroom: Float = 1.0f
 
   private val _isAmbientBatterySaver = MutableStateFlow(playerPreferences.ambientBatterySaver.get())
-  val isAmbientBatterySaver: StateFlow<Boolean> = _isAmbientBatterySaver.asStateFlow()
   private var ambientWasOnBattery = false
   private var ambientPreBatterySaverSamples: Int = 18
   private var ambientPreBatterySaverRadius: Float = 0.18f
@@ -6953,9 +6947,9 @@ class PlayerViewModel(
     }
   }
 
-  fun handleMediaPrevious() {
+  fun handleMediaPrevious(useQueue: Boolean = false) {
     when (gesturePreferences.mediaPreviousGesture.get()) {
-      SingleActionGesture.Seek -> leftSeek()
+      SingleActionGesture.Seek -> if (useQueue) playPrevious() else leftSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
@@ -6965,9 +6959,14 @@ class PlayerViewModel(
     }
   }
 
-  fun handleMediaPlayPause() {
+  fun handleMediaPlayPause(shouldPlay: Boolean? = null) {
     when (gesturePreferences.mediaPlayGesture.get()) {
-      SingleActionGesture.PlayPause -> pauseUnpause()
+      SingleActionGesture.PlayPause ->
+        when (shouldPlay) {
+          true -> unpause()
+          false -> pause()
+          null -> pauseUnpause()
+        }
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
           PlaybackSession.command("keypress", CustomKeyCodes.MediaPlay.keyCode)
@@ -6978,9 +6977,9 @@ class PlayerViewModel(
     }
   }
 
-  fun handleMediaNext() {
+  fun handleMediaNext(useQueue: Boolean = false) {
     when (gesturePreferences.mediaNextGesture.get()) {
-      SingleActionGesture.Seek -> rightSeek()
+      SingleActionGesture.Seek -> if (useQueue) playNext() else rightSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {

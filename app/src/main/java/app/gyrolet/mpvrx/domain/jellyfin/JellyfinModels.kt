@@ -11,7 +11,6 @@ package app.gyrolet.mpvrx.domain.jellyfin
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
-import kotlin.math.roundToInt
 
 @Immutable
 @Serializable
@@ -250,26 +249,12 @@ data class JellyfinItem(
       }
     }
 
-  val formattedRating: String?
-    get() = communityRating?.let { "%.1f".format(it) }
-
-  val formattedCriticRating: String?
-    get() = criticRating?.let { "${it.roundToInt()}%" }
-
   val qualityBadge: String?
     get() =
       when {
         !videoHdrType.isNullOrBlank() && !videoResolution.isNullOrBlank() -> "$videoResolution $videoHdrType"
         !videoResolution.isNullOrBlank() -> videoResolution
         !videoHdrType.isNullOrBlank() -> videoHdrType
-        else -> null
-      }
-
-  val audioBadge: String?
-    get() =
-      when {
-        !audioCodec.isNullOrBlank() && !audioChannels.isNullOrBlank() -> "$audioCodec $audioChannels"
-        !audioCodec.isNullOrBlank() -> audioCodec
         else -> null
       }
 

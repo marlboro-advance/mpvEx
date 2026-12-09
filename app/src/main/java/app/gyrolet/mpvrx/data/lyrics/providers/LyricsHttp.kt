@@ -77,20 +77,6 @@ internal suspend fun lyricsGet(
   patient: Boolean = false,
 ): String? = lyricsCall(url, headers, patient)
 
-/** Body of a GET carrying an Apple-style bearer token and browser origin. */
-internal suspend fun lyricsGetAuthorized(
-  url: String,
-  bearer: String,
-): String? =
-  lyricsGet(
-    url,
-    buildMap {
-      put("Authorization", "Bearer $bearer")
-      put("Origin", "https://music.apple.com")
-      put("Referer", "https://music.apple.com/")
-    },
-  )
-
 internal suspend fun lyricsPost(
   url: String,
   body: String,

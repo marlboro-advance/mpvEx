@@ -14,11 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.gyrolet.mpvrx.database.repository.VideoMetadataCacheRepository
 import app.gyrolet.mpvrx.domain.media.model.Video
-import app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
 import app.gyrolet.mpvrx.utils.permission.PermissionUtils.StorageOps
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -30,15 +26,6 @@ abstract class BaseBrowserViewModel(
 ) : AndroidViewModel(application),
   KoinComponent {
   protected val metadataCache: VideoMetadataCacheRepository by inject()
-
-  /**
-   * Observable recently played file path for highlighting
-   * Automatically filters out non-existent files
-   */
-  val recentlyPlayedFilePath: StateFlow<String?> =
-    RecentlyPlayedOps
-      .observeLastPlayedPath()
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   /**
    * Refresh the data (to be implemented by subclasses)

@@ -44,11 +44,6 @@ internal object YtdlpCookies {
       text.contains("could not load cookies")
   }
 
-  fun hasCookieOptionOverride(rawOptions: String): Boolean =
-    YtdlpOptionsBuilder.parseRawOptions(rawOptions).any {
-      it.key.lowercase(Locale.ROOT) in setOf("cookies", "no-cookies", "cookies-from-browser")
-    }
-
   fun importCookies(
     context: Context,
     uri: Uri,

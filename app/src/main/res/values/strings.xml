@@ -631,7 +631,6 @@
   <string name="player_sheets_filters_hue">Hue</string>
   <string name="player_sheets_filters_sharpness">Sharpness</string>
   <string name="player_sheets_filters_warning">Some filters may not work on your current video driver</string>
-  <string name="player_sheets_speed_make_default">Make default speed</string>
   <string name="player_speed_decrease">Decrease playback speed</string>
   <string name="player_speed_increase">Increase playback speed</string>
   <string name="music_play_all">Play all</string>
@@ -765,12 +764,10 @@
   <string name="notification_channel_description">Media playback controls</string>
   <string name="notification_playing">Playing</string>
   <string name="notification_add_to_favorites">Add to Favorites</string>
-  <string name="notification_saved_to_favorites">Saved to Favorites</string>
   <string name="notification_close">Close</string>
   <string name="notification_repeat_off">Repeat off</string>
   <string name="notification_repeat_all">Repeat all</string>
   <string name="notification_repeat_one">Repeat one</string>
-  <string name="notification_playback_progress">%1$s elapsed - %2$s remaining</string>
   <string name="notification_button_repeat_shuffle">Repeat and shuffle</string>
   <string name="notification_button_favorite">Favorite</string>
   <string name="notification_button_rewind">Rewind</string>
@@ -929,7 +926,6 @@
   <string name="pref_player_controls_drawer_title">Controls drawer</string>
   <string name="pref_player_controls_drawer_summary">Display edge handle to drag open the controls panel</string>
   <string name="player_settings_title">Player settings</string>
-  <string name="player_settings_open">Open player settings</string>
   <string name="player_settings_close">Close player settings</string>
   <string name="player_settings_search">Search player settings</string>
   <string name="player_settings_clear_search">Clear search</string>
@@ -1672,6 +1668,10 @@
   <string name="ui_recents">Recents</string>
   <string name="ui_playlists">Playlists</string>
   <string name="ui_songs">Songs</string>
+  <string name="music_locate_now_playing">Locate now playing</string>
+  <string name="music_now_playing_not_in_library">The current song is not in your local music library.</string>
+  <string name="music_now_playing_not_in_folders">The current song is not in an available music folder.</string>
+  <string name="music_now_playing_not_in_folder">The current song is not in this folder.</string>
   <string name="music_metadata_autofill">Auto-fill metadata</string>
   <string name="music_metadata_autofill_explanation">Search Apple Music using the title and artist below. Review the match before filling missing details in your library. The original file is unchanged.</string>
   <string name="music_metadata_find">Find matches</string>
@@ -1993,7 +1993,6 @@
   <string name="ytdlp_cookies_import_retry">Import cookies and retry</string>
   <string name="ytdlp_cookies_invalid">Choose a Netscape cookies.txt file with unexpired YouTube cookies, no larger than 1 MiB.</string>
   <string name="ytdlp_cookies_import_failed">Could not update cookies. Check file access and try again.</string>
-  <string name="ytdlp_cookies_config_owned">mpv.conf or custom yt-dlp options control cookies. Update those options before retrying.</string>
   <string name="ui_aspect_ratio">Aspect Ratio</string>
   <string name="ui_presets">Presets</string>
   <string name="ui_add_custom_ratio_e_g_16_9">Add Custom Ratio (e.g. 16:9)</string>

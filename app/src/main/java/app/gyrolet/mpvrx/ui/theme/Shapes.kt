@@ -44,16 +44,4 @@ object AppShapeScale {
   val extraLargeIncreased = RoundedCornerShape(32.dp)
   val extraExtraLarge = RoundedCornerShape(48.dp)
   val full = RoundedCornerShape(50)
-
-  /** Asymmetric shapes — larger corners on the start side create visual flow. */
-  val expressiveStart =
-    RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 12.dp, bottomEnd = 12.dp)
-
-  /** Asymmetric shapes — larger corners on the end side. */
-  val expressiveEnd =
-    RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 28.dp, bottomEnd = 28.dp)
-
-  /** Asymmetric shapes — larger corners on top, grounded at bottom. */
-  val expressiveTop =
-    RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
 }
