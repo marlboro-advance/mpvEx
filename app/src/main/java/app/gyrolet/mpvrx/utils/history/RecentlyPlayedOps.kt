@@ -162,10 +162,18 @@ object RecentlyPlayedOps {
   fun matchesVideoPath(
     historyPath: String?,
     video: Video,
+  ): Boolean = matchesMediaPath(historyPath, video.path, video.uri)
+
+  internal fun matchesMediaPath(
+    source: String?,
+    path: String,
+    uri: Uri,
   ): Boolean {
-    if (historyPath.isNullOrBlank()) return false
-    val videoKeys = mediaIdentityKeys(video.path) + mediaIdentityKeys(video.uri.toString())
-    return mediaIdentityKeys(historyPath).any(videoKeys::contains)
+    if (source.isNullOrBlank()) return false
+    val uriString = uri.toString()
+    if (source == path || source == uriString) return true
+    val mediaKeys = mediaIdentityKeys(path) + mediaIdentityKeys(uriString)
+    return mediaIdentityKeys(source).any(mediaKeys::contains)
   }
 
   private fun historyIdentityKeys(path: String): Set<String> =

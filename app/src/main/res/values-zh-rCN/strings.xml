@@ -1304,6 +1304,10 @@
   <string name="ui_no_songs_in_playlist">播放列表中没有歌曲</string>
   <string name="ui_add_songs_to_get_started">添加歌曲以开始使用</string>
   <string name="ui_songs">歌曲</string>
+  <string name="music_locate_now_playing">定位当前歌曲</string>
+  <string name="music_now_playing_not_in_library">当前歌曲不在本地音乐库中。</string>
+  <string name="music_now_playing_not_in_folders">当前歌曲不在任何可访问的音乐文件夹中。</string>
+  <string name="music_now_playing_not_in_folder">当前歌曲不在此文件夹中。</string>
     <string name="music_metadata_autofill">自动填充元数据</string>
     <string name="music_metadata_autofill_explanation">使用下方的标题和艺术家搜索 Apple Music。在补全媒体库中缺失的信息前，请先核对匹配结果。原始文件不会被修改。</string>
     <string name="music_metadata_find">查找匹配</string>

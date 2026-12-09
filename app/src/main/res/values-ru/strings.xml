@@ -1301,6 +1301,10 @@
   <string name="ui_no_songs_in_playlist">В плейлисте нет песен</string>
   <string name="ui_add_songs_to_get_started">Добавьте песни, чтобы начать</string>
   <string name="ui_songs">Песни</string>
+  <string name="music_locate_now_playing">Найти текущую песню</string>
+  <string name="music_now_playing_not_in_library">Текущей песни нет в вашей локальной музыкальной библиотеке.</string>
+  <string name="music_now_playing_not_in_folders">Текущей песни нет ни в одной доступной музыкальной папке.</string>
+  <string name="music_now_playing_not_in_folder">Текущей песни нет в этой папке.</string>
     <string name="music_metadata_autofill">Автозаполнение метаданных</string>
     <string name="music_metadata_autofill_explanation">Поиск в Apple Music по названию и исполнителю ниже. Проверьте совпадение, прежде чем заполнять недостающие сведения в медиатеке. Исходный файл не изменяется.</string>
     <string name="music_metadata_find">Найти совпадения</string>

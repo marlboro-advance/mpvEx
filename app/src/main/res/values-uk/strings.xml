@@ -1308,6 +1308,10 @@
   <string name="ui_recents">Нещодавні</string>
   <string name="ui_playlists">Списки відтворення</string>
   <string name="ui_songs">Пісні</string>
+  <string name="music_locate_now_playing">Знайти поточну пісню</string>
+  <string name="music_now_playing_not_in_library">Поточної пісні немає у вашій локальній музичній бібліотеці.</string>
+  <string name="music_now_playing_not_in_folders">Поточної пісні немає в жодній доступній музичній теці.</string>
+  <string name="music_now_playing_not_in_folder">Поточної пісні немає в цій теці.</string>
     <string name="music_metadata_autofill">Автозаповнення метаданих</string>
     <string name="music_metadata_autofill_explanation">Пошук в Apple Music за назвою та виконавцем нижче. Перевірте збіг, перш ніж заповнити відсутні дані в медіатеці. Оригінальний файл не змінюється.</string>
     <string name="music_metadata_find">Знайти збіги</string>

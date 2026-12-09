@@ -1207,6 +1207,10 @@
   <string name="ui_no_songs_in_playlist">प्लेलिस्ट में कोई गाना नहीं है</string>
   <string name="ui_add_songs_to_get_started">शुरू करने के लिए गाने जोड़ें</string>
   <string name="ui_songs">गाने</string>
+  <string name="music_locate_now_playing">अभी बज रहा गाना ढूँढें</string>
+  <string name="music_now_playing_not_in_library">अभी बज रहा गाना आपकी स्थानीय संगीत लाइब्रेरी में नहीं है।</string>
+  <string name="music_now_playing_not_in_folders">अभी बज रहा गाना किसी भी उपलब्ध संगीत फ़ोल्डर में नहीं है।</string>
+  <string name="music_now_playing_not_in_folder">अभी बज रहा गाना इस फ़ोल्डर में नहीं है।</string>
     <string name="music_metadata_autofill">मेटाडेटा स्वतः भरें</string>
     <string name="music_metadata_autofill_explanation">नीचे दिए शीर्षक और कलाकार से Apple Music खोजें। अपनी लाइब्रेरी में छूटे विवरण भरने से पहले मिलान की समीक्षा करें। मूल फ़ाइल नहीं बदलती।</string>
     <string name="music_metadata_find">मिलान खोजें</string>

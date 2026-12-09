@@ -145,6 +145,7 @@ import app.gyrolet.mpvrx.ui.browser.fab.FabScrollHelper
 import app.gyrolet.mpvrx.ui.browser.folderlist.FolderListScreen
 import app.gyrolet.mpvrx.ui.browser.playlist.PlaylistDetailScreen
 import app.gyrolet.mpvrx.ui.browser.selection.rememberSelectionManager
+import app.gyrolet.mpvrx.ui.components.AppToast
 import app.gyrolet.mpvrx.ui.components.InlineSearchBar
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
@@ -160,6 +161,7 @@ import app.gyrolet.mpvrx.ui.utils.LocalBackStack
 import app.gyrolet.mpvrx.ui.utils.NavigationPager
 import app.gyrolet.mpvrx.ui.utils.navigateTo
 import app.gyrolet.mpvrx.ui.utils.rememberTabNavigation
+import app.gyrolet.mpvrx.utils.history.RecentlyPlayedOps
 import app.gyrolet.mpvrx.utils.media.MediaUtils
 import app.gyrolet.mpvrx.utils.permission.PermissionUtils
 import kotlinx.coroutines.Dispatchers
@@ -197,6 +199,9 @@ private fun MusicSong.toVideo(): Video =
     resolution = "",
     isAudio = true,
   )
+
+private fun MusicSong.matchesPlaybackSource(source: String): Boolean =
+  RecentlyPlayedOps.matchesMediaPath(source, path, uri)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -379,6 +384,8 @@ fun MusicLibraryContent(
 
   val songsListState = rememberLazyListState()
   val songsGridState = rememberLazyGridState()
+  var songToLocate by remember { mutableStateOf<Long?>(null) }
+  var folderSongToLocate by remember { mutableStateOf<String?>(null) }
   val albumsListState = rememberLazyListState()
   val albumsGridState = rememberLazyGridState()
   val artistsListState = rememberLazyListState()
@@ -387,6 +394,48 @@ fun MusicLibraryContent(
   val playlistsGridState = rememberLazyGridState()
 
   val activeTab = visibleTabs.getOrNull(pagerState.currentPage) ?: MusicTab.SONGS
+  LaunchedEffect(songToLocate, songs, viewMode, activeTab) {
+    val songId = songToLocate ?: return@LaunchedEffect
+    if (activeTab != MusicTab.SONGS) {
+      songToLocate = null
+      return@LaunchedEffect
+    }
+    val index = songs.indexOfFirst { it.id == songId }
+    if (index >= 0) {
+      if (viewMode == MusicViewMode.GRID) {
+        songsGridState.requestScrollToItem(index)
+      } else {
+        songsListState.requestScrollToItem(index)
+      }
+      songToLocate = null
+    }
+  }
+
+  fun locatePlayingSong(tab: MusicTab) {
+    val source = PlaybackSession.state.value.currentItem?.originalUri ?: return
+    if (tab == MusicTab.FOLDERS) {
+      folderSongToLocate = source
+      return
+    }
+    val allSongs = librarySongs
+    scope.launch {
+      val song = withContext(Dispatchers.IO) {
+        val localPath = RecentlyPlayedOps.localPathForKey(source)
+        allSongs.firstOrNull { it.matchesPlaybackSource(source) || it.path == localPath }
+      }
+      if (pagerState.currentPage != visibleTabs.indexOf(MusicTab.SONGS)) return@launch
+      if (song == null) {
+        AppToast.makeText(context, R.string.music_now_playing_not_in_library, AppToast.LENGTH_SHORT).show()
+      } else {
+        if (songs.none { it.id == song.id }) {
+          isSearchActive = false
+          musicViewModel.setSearchQuery("")
+        }
+        songToLocate = song.id
+      }
+    }
+  }
+
   val activeListState =
     when (activeTab) {
       MusicTab.SONGS -> songsListState
@@ -626,8 +675,14 @@ fun MusicLibraryContent(
               Tab(
                 selected = pagerState.currentPage == index,
                 onClick = {
-                  if (selectedTab != tab) navigationHaptics.selection(true)
-                  musicViewModel.setTab(tab)
+                  if (pagerState.settledPage == index && (tab == MusicTab.SONGS || tab == MusicTab.FOLDERS)) {
+                    if (!activeSelectionManager.isInSelectionMode) locatePlayingSong(tab)
+                  } else {
+                    songToLocate = null
+                    folderSongToLocate = null
+                    if (selectedTab != tab) navigationHaptics.selection(true)
+                    musicViewModel.setTab(tab)
+                  }
                 },
                 text = {
                   Text(
@@ -880,6 +935,14 @@ fun MusicLibraryContent(
                     audioOnly = true,
                     embedded = true,
                     searchQuery = searchQuery,
+                    songToLocate = folderSongToLocate.takeIf { pagerState.settledPage == page },
+                    onSongLocationHandled = { found ->
+                      folderSongToLocate = null
+                      if (found) {
+                        isSearchActive = false
+                        musicViewModel.setSearchQuery("")
+                      }
+                    },
                   )
               }
             }
@@ -1527,7 +1590,7 @@ private fun SongsTabContent(
   fun MusicSong.isNowPlaying(): Boolean =
     when {
       !isPlaybackActive -> false
-      playingUri != null -> uri.toString() == playingUri || path == playingUri
+      playingUri != null -> matchesPlaybackSource(playingUri)
       else -> recentlyPlayedFilePath != null && path == recentlyPlayedFilePath
     }
 
@@ -2746,7 +2809,7 @@ private fun AlbumDetailSheet(
           val isPlaying =
             when {
               !isPlaybackActive -> false
-              playingUri != null -> song.uri.toString() == playingUri || song.path == playingUri
+              playingUri != null -> song.matchesPlaybackSource(playingUri)
               else -> recentlyPlayedFilePath != null && song.path == recentlyPlayedFilePath
             }
           SongListItem(
@@ -2806,7 +2869,7 @@ private fun ArtistDetailSheet(
           val isPlaying =
             when {
               !isPlaybackActive -> false
-              playingUri != null -> song.uri.toString() == playingUri || song.path == playingUri
+              playingUri != null -> song.matchesPlaybackSource(playingUri)
               else -> recentlyPlayedFilePath != null && song.path == recentlyPlayedFilePath
             }
           SongListItem(

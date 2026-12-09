@@ -22,6 +22,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -393,6 +395,17 @@ class MediaPlaybackService :
   private val lyricsRepository: LyricsRepository by inject()
   private val lyricsTranslationService: LyricsTranslationService by inject()
   private var floatingLyrics: FloatingLyricsController? = null
+  private val notificationFallbackArtwork by lazy {
+    Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).also { bitmap ->
+      val canvas = Canvas(bitmap)
+      // Some notification shades draw light controls but need artwork to pick a dark background.
+      canvas.drawColor(Color.rgb(39, 31, 55))
+      checkNotNull(ContextCompat.getDrawable(this, R.drawable.ic_launcher_monochrome)).apply {
+        setBounds(24, 24, 104, 104)
+        draw(canvas)
+      }
+    }
+  }
 
   // Audio decision for loads this service drives on its own (detached playback), using the
   // same TrackSelector rules as the Activity path.
@@ -1853,10 +1866,11 @@ class MediaPlaybackService :
           .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration.takeIf { it > 0L } ?: -1L)
 
       // System media controls read METADATA_KEY_ART first, as mpv-android publishes it.
-      thumbnail?.takeUnless { it.isRecycled }?.let {
-        metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
-        metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
-        metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, it)
+      if (mediaIdentifier.isNotBlank()) {
+        val artwork = mediaNotificationArtwork()
+        metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artwork)
+        metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork)
+        metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, artwork)
       }
       mediaSession.setMetadata(metadataBuilder.build())
       mediaSession.setSessionActivity(buildContentIntent())
@@ -2128,6 +2142,9 @@ class MediaPlaybackService :
       else -> null
     }
 
+  private fun mediaNotificationArtwork(): Bitmap =
+    thumbnail?.takeUnless { it.isRecycled } ?: notificationFallbackArtwork
+
   /**
    * mpv-android's buildNotification(): a public, low-priority, ongoing MediaStyle card tied to the
    * session token. Android 13 and newer use the session's display title and actions instead.
@@ -2141,7 +2158,7 @@ class MediaPlaybackService :
         .setContentTitle(notificationTitle(mediaTitle.ifBlank { getString(R.string.player_unknown_video) }))
         .setContentText(formatArtistAlbum())
         .setSmallIcon(R.drawable.ic_launcher_monochrome)
-        .setLargeIcon(thumbnail?.takeUnless { it.isRecycled })
+        .setLargeIcon(mediaNotificationArtwork())
         .setContentIntent(buildContentIntent())
         .setOngoing(true)
 

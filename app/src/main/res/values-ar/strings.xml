@@ -1317,6 +1317,10 @@
   <string name="ui_no_songs_in_playlist">لا توجد أغانٍ في قائمة التشغيل</string>
   <string name="ui_add_songs_to_get_started">أضف أغانٍ للبدء</string>
   <string name="ui_songs">الأغاني</string>
+  <string name="music_locate_now_playing">العثور على الأغنية قيد التشغيل</string>
+  <string name="music_now_playing_not_in_library">الأغنية قيد التشغيل غير موجودة في مكتبة الموسيقى المحلية.</string>
+  <string name="music_now_playing_not_in_folders">الأغنية قيد التشغيل غير موجودة في أي مجلد موسيقى متاح.</string>
+  <string name="music_now_playing_not_in_folder">الأغنية قيد التشغيل غير موجودة في هذا المجلد.</string>
     <string name="music_metadata_autofill">ملء البيانات الوصفية تلقائيًا</string>
     <string name="music_metadata_autofill_explanation">البحث في Apple Music باستخدام العنوان والفنان أدناه. راجع النتيجة قبل ملء التفاصيل الناقصة في مكتبتك. لن يتغير الملف الأصلي.</string>
     <string name="music_metadata_find">البحث عن تطابقات</string>

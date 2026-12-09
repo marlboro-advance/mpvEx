@@ -11,6 +11,8 @@ package app.gyrolet.mpvrx.ui.browser.folderlist
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -96,6 +98,7 @@ import app.gyrolet.mpvrx.preferences.GesturePreferences
 import app.gyrolet.mpvrx.preferences.MediaLayoutMode
 import app.gyrolet.mpvrx.preferences.VideoSwipeAction
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
+import app.gyrolet.mpvrx.repository.MediaFileRepository
 import app.gyrolet.mpvrx.presentation.Screen
 import app.gyrolet.mpvrx.presentation.components.captureLiquidGlassBackdrop
 import app.gyrolet.mpvrx.presentation.components.pullrefresh.PullRefreshBox
@@ -148,9 +151,11 @@ import app.gyrolet.mpvrx.utils.media.CopyPasteOps
 import app.gyrolet.mpvrx.utils.media.MediaSearchEngine
 import app.gyrolet.mpvrx.utils.media.MediaUtils
 import app.gyrolet.mpvrx.utils.media.OpenDocumentTreeContract
+import app.gyrolet.mpvrx.utils.media.ScopedHiddenFolderScanner
 import app.gyrolet.mpvrx.utils.permission.PermissionUtils
 import app.gyrolet.mpvrx.utils.sort.SortUtils
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
+import app.gyrolet.mpvrx.utils.storage.storagePathKey
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import kotlinx.coroutines.CancellationException
@@ -196,6 +201,8 @@ object FolderListScreen : Screen {
     audioOnly: Boolean = false,
     embedded: Boolean = false,
     searchQuery: String = "",
+    songToLocate: String? = null,
+    onSongLocationHandled: (Boolean) -> Unit = {},
   ) {
     val context = LocalContext.current
     val isTelevision =
@@ -242,6 +249,7 @@ object FolderListScreen : Screen {
 
     var selectedFolderBucketId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedFolderName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSongToLocate by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isDualPaneActive) {
       if (!isDualPaneActive) {
@@ -389,6 +397,53 @@ object FolderListScreen : Screen {
       }
 
     val filteredFolders = sortedFolders
+
+    LaunchedEffect(songToLocate, hasCompletedInitialLoad, videoFolders, isDualPaneActive) {
+      val source = songToLocate ?: return@LaunchedEffect
+      if (!hasCompletedInitialLoad) return@LaunchedEffect
+      val folder = withContext(Dispatchers.IO) {
+        val uri = Uri.parse(source)
+        val path = when (uri.scheme) {
+          "file" -> uri.path
+          "content" -> ScopedHiddenFolderScanner.localPathOf(uri) ?: RecentlyPlayedOps.localPathForKey(source)
+          else -> source
+        }?.takeIf { it.startsWith('/') }
+        val parentKey = storagePathKey(path?.let { File(it).parent })
+        if (parentKey != null) {
+          videoFolders.firstOrNull {
+            val folderPath =
+              if (ScopedHiddenFolderScanner.isScopedFolder(it.bucketId)) {
+                ScopedHiddenFolderScanner.localPathOf(Uri.parse(it.bucketId))
+              } else {
+                it.path
+              }
+            storagePathKey(folderPath) == parentKey
+          }
+        } else if (DocumentsContract.isDocumentUri(context, uri)) {
+          // Other document providers need not expose filesystem paths or hierarchical IDs.
+          videoFolders.firstOrNull {
+            ScopedHiddenFolderScanner.isScopedFolder(it.bucketId) &&
+              MediaFileRepository
+                .getVideosInFolder(context, it.bucketId, includeAudioOverride = true, deferFileMetadata = true)
+                .any { video -> video.isAudio && RecentlyPlayedOps.matchesVideoPath(source, video) }
+          }
+        } else {
+          null
+        }
+      }
+      onSongLocationHandled(folder != null)
+      if (folder == null) {
+        Toast.makeText(context, R.string.music_now_playing_not_in_folders, Toast.LENGTH_SHORT).show()
+      } else if (isDualPaneActive) {
+        selectedFolderBucketId = folder.bucketId
+        selectedFolderName = folder.name
+        selectedSongToLocate = source
+      } else {
+        backstack.navigateTo(
+          VideoListScreen(folder.bucketId, folder.name, isAudio = true, songToLocateOnOpen = source),
+        )
+      }
+    }
 
     suspend fun deleteFolders(folders: List<VideoFolder>): FolderDeletionResult {
       if (BuildConfig.SCOPED_STORAGE_ONLY) {
@@ -1207,6 +1262,8 @@ object FolderListScreen : Screen {
             folderName = selectedFolderName.orEmpty(),
             isDualPane = true,
             isAudio = audioOnly,
+            songToLocateOnOpen = selectedSongToLocate,
+            onSongLocationHandled = { selectedSongToLocate = null },
             onBack = {
               selectedFolderBucketId = null
               selectedFolderName = null

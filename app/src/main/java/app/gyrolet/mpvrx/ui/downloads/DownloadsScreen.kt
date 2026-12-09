@@ -82,6 +82,7 @@ import app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository
 import app.gyrolet.mpvrx.domain.thumbnail.getArtwork
 import app.gyrolet.mpvrx.preferences.DownloadPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
+import app.gyrolet.mpvrx.presentation.components.DeleteSizeButton
 import app.gyrolet.mpvrx.presentation.components.RemoteImage
 import app.gyrolet.mpvrx.ui.browser.LocalNavigationBarHeight
 import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
@@ -344,67 +345,47 @@ object DownloadsScreen : BottomOverlayAwareScreen {
     }
 
     pendingYtdlpDelete?.let { job ->
-      AlertDialog(
+      DeleteDownloadDialog(
+        title = job.title,
+        paths = (job.artifactFiles + listOfNotNull(job.outputFile)).toList(),
         onDismissRequest = { pendingYtdlpDelete = null },
-        title = { Text(stringResource(R.string.downloads_delete_confirm_title)) },
-        singleRowActions = true,
-        text = { Text(stringResource(R.string.downloads_delete_confirm_message, job.title)) },
-        confirmButton = {
-          app.gyrolet.mpvrx.presentation.components.DeleteSizeButton(
-            paths = (job.artifactFiles + listOfNotNull(job.outputFile)).toList(),
-            onClick = {
-              ytdlpEngine.remove(job.id, deleteFiles = true)
-              pendingYtdlpDelete = null
-            },
-          )
-        },
-        dismissButton = {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            TextButton(onClick = {
-              ytdlpEngine.remove(job.id, deleteFiles = false)
-              pendingYtdlpDelete = null
-            }) { Text(stringResource(R.string.downloads_remove_entry)) }
-            TextButton(onClick = { pendingYtdlpDelete = null }) { Text(stringResource(R.string.generic_cancel)) }
-          }
+        onDelete = {
+          ytdlpEngine.remove(job.id, deleteFiles = true)
+          pendingYtdlpDelete = null
         },
       )
     }
 
     pendingDelete?.let { download ->
-      AlertDialog(
+      DeleteDownloadDialog(
+        title = download.displayTitle,
+        paths = listOf(download.file.absolutePath),
         onDismissRequest = { pendingDelete = null },
-        title = { Text(stringResource(R.string.downloads_delete_confirm_title)) },
-        singleRowActions = true,
-        text = { Text(stringResource(R.string.downloads_delete_confirm_message, download.displayTitle)) },
-        confirmButton = {
-          app.gyrolet.mpvrx.presentation.components.DeleteSizeButton(
-            paths = listOf(download.file.absolutePath),
-            onClick = {
-              downloadManager.remove(download, deleteFile = true)
-              pendingDelete = null
-            },
-          )
-        },
-        dismissButton = {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            TextButton(
-              onClick = {
-                downloadManager.remove(download, deleteFile = false)
-                pendingDelete = null
-              },
-            ) { Text(stringResource(R.string.downloads_remove_entry)) }
-            TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.generic_cancel)) }
-          }
+        onDelete = {
+          downloadManager.remove(download, deleteFile = true)
+          pendingDelete = null
         },
       )
     }
   }
+}
+
+@Composable
+private fun DeleteDownloadDialog(
+  title: String,
+  paths: List<String>,
+  onDismissRequest: () -> Unit,
+  onDelete: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismissRequest,
+    title = { Text(stringResource(R.string.downloads_delete_confirm_title)) },
+    text = { Text(stringResource(R.string.downloads_delete_confirm_message, title)) },
+    confirmButton = { DeleteSizeButton(paths = paths, onClick = onDelete) },
+    dismissButton = {
+      TextButton(onClick = onDismissRequest) { Text(stringResource(R.string.generic_cancel)) }
+    },
+  )
 }
 
 private enum class DownloadFilter(

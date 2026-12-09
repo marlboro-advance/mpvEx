@@ -1285,6 +1285,10 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="ui_no_songs_in_playlist">Nenhuma música na playlist</string>
   <string name="ui_add_songs_to_get_started">Adicione músicas para começar</string>
   <string name="ui_songs">Músicas</string>
+  <string name="music_locate_now_playing">Localizar a música atual</string>
+  <string name="music_now_playing_not_in_library">A música atual não está na sua biblioteca de músicas local.</string>
+  <string name="music_now_playing_not_in_folders">A música atual não está em nenhuma pasta de músicas disponível.</string>
+  <string name="music_now_playing_not_in_folder">A música atual não está nesta pasta.</string>
     <string name="music_metadata_autofill">Preencher metadados automaticamente</string>
     <string name="music_metadata_autofill_explanation">Pesquisa no Apple Music usando o título e o artista abaixo. Revise a correspondência antes de preencher os detalhes ausentes na sua biblioteca. O arquivo original não é alterado.</string>
     <string name="music_metadata_find">Buscar correspondências</string>

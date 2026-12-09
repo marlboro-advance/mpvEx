@@ -1285,6 +1285,10 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="ui_no_songs_in_playlist">Keine Titel in der Wiedergabeliste</string>
   <string name="ui_add_songs_to_get_started">Titel hinzufügen, um zu beginnen</string>
   <string name="ui_songs">Titel</string>
+  <string name="music_locate_now_playing">Aktuellen Titel finden</string>
+  <string name="music_now_playing_not_in_library">Der aktuelle Titel ist nicht in deiner lokalen Musikbibliothek.</string>
+  <string name="music_now_playing_not_in_folders">Der aktuelle Titel ist in keinem verfügbaren Musikordner.</string>
+  <string name="music_now_playing_not_in_folder">Der aktuelle Titel ist nicht in diesem Ordner.</string>
     <string name="music_metadata_autofill">Metadaten automatisch ausfüllen</string>
     <string name="music_metadata_autofill_explanation">Apple Music anhand von Titel und Interpret unten durchsuchen. Prüfe den Treffer, bevor fehlende Details in deiner Mediathek ergänzt werden. Die Originaldatei bleibt unverändert.</string>
     <string name="music_metadata_find">Treffer suchen</string>

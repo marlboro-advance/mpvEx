@@ -1664,6 +1664,10 @@
   <string name="ui_recents">Recents</string>
   <string name="ui_playlists">Playlists</string>
   <string name="ui_songs">Songs</string>
+  <string name="music_locate_now_playing">Locate now playing</string>
+  <string name="music_now_playing_not_in_library">The current song is not in your local music library.</string>
+  <string name="music_now_playing_not_in_folders">The current song is not in an available music folder.</string>
+  <string name="music_now_playing_not_in_folder">The current song is not in this folder.</string>
   <string name="music_metadata_autofill">Auto-fill metadata</string>
   <string name="music_metadata_autofill_explanation">Search Apple Music using the title and artist below. Review the match before filling missing details in your library. The original file is unchanged.</string>
   <string name="music_metadata_find">Find matches</string>

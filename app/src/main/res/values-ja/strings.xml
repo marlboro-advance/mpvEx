@@ -1277,6 +1277,10 @@
   <string name="ui_no_songs_in_playlist">プレイリストに曲がありません</string>
   <string name="ui_add_songs_to_get_started">曲を追加して始めましょう</string>
   <string name="ui_songs">曲</string>
+  <string name="music_locate_now_playing">再生中の曲を探す</string>
+  <string name="music_now_playing_not_in_library">再生中の曲はローカルの音楽ライブラリにありません。</string>
+  <string name="music_now_playing_not_in_folders">再生中の曲は利用可能な音楽フォルダにありません。</string>
+  <string name="music_now_playing_not_in_folder">再生中の曲はこのフォルダにありません。</string>
     <string name="music_metadata_autofill">メタデータを自動入力</string>
     <string name="music_metadata_autofill_explanation">下のタイトルとアーティストで Apple Music を検索します。ライブラリの不足している情報を入力する前に、一致した結果を確認してください。元のファイルは変更されません。</string>
     <string name="music_metadata_find">一致を検索</string>
