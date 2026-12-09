@@ -72,9 +72,6 @@ internal object ManualAudioSelectionTracker {
     reloadPending.add(identifier)
   }
 
-  @Synchronized
-  fun hasReloadPending(identifier: String): Boolean = identifier in reloadPending
-
   /**
    * Resolves a reload-pending pick to [currentTrackId] (0 = audio off, matching
    * [getTrackSelectionId]). Returns true when a pending pick existed and was resolved.

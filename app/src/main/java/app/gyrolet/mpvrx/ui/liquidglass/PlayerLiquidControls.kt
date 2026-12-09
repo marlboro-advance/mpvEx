@@ -24,9 +24,7 @@ import com.kyant.backdrop.Backdrop
 
 object PlayerLiquidTokens {
   val ButtonSize: Dp = 44.dp
-  val CenterButtonSize: Dp = 72.dp
   val IconSize: Dp = 24.dp
-  val CenterIconSize: Dp = 34.dp
   val PillHeight: Dp = 40.dp
 
   val contentColor: Color
@@ -40,9 +38,6 @@ object PlayerLiquidTokens {
 
   val surfaceColor: Color
     @Composable get() = LiquidControlColors.surface
-
-  val selectedSurfaceColor: Color
-    @Composable get() = LiquidControlColors.selectedSurface
 }
 
 @Composable

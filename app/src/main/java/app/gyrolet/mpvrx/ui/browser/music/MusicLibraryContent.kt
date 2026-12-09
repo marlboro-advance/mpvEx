@@ -4,7 +4,6 @@
 
 package app.gyrolet.mpvrx.ui.browser.music
 
-import android.app.Application
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
@@ -144,7 +143,6 @@ import app.gyrolet.mpvrx.ui.browser.dialogs.toPlaylistCandidates
 import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
 import app.gyrolet.mpvrx.ui.browser.fab.FabScrollHelper
 import app.gyrolet.mpvrx.ui.browser.folderlist.FolderListScreen
-import app.gyrolet.mpvrx.ui.browser.jellyfin.JellyfinViewModel
 import app.gyrolet.mpvrx.ui.browser.playlist.PlaylistDetailScreen
 import app.gyrolet.mpvrx.ui.browser.selection.rememberSelectionManager
 import app.gyrolet.mpvrx.ui.components.InlineSearchBar
@@ -205,7 +203,6 @@ private fun MusicSong.toVideo(): Video =
 fun MusicLibraryContent(
   modifier: Modifier = Modifier,
   musicViewModel: MusicLibraryViewModel = viewModel(),
-  jellyfinViewModel: JellyfinViewModel? = null,
   navidromeViewModel: app.gyrolet.mpvrx.ui.browser.navidrome.NavidromeViewModel? = null,
 ) {
   val context = LocalContext.current
@@ -214,16 +211,6 @@ fun MusicLibraryContent(
   val navigationHaptics =
     app.gyrolet.mpvrx.ui.utils
       .rememberAppHaptics()
-
-  val jfViewModel: JellyfinViewModel =
-    jellyfinViewModel
-      ?: viewModel(factory = JellyfinViewModel.factory(context.applicationContext as Application))
-  val jellyfinUiState by jfViewModel.uiState.collectAsStateWithLifecycle()
-  val hasJellyfinMusicLibrary = jellyfinUiState.hasMusicLibrary
-
-  val navidromeRepository = koinInject<app.gyrolet.mpvrx.repository.NavidromeRepository>()
-  val navidromeServers by navidromeRepository.allServers.collectAsState(initial = emptyList())
-  val hasNavidromeServer = navidromeServers.isNotEmpty()
 
   val selectedTab by musicViewModel.selectedTab.collectAsState()
   val searchQuery by musicViewModel.searchQuery.collectAsState()

@@ -54,7 +54,6 @@ internal object AudiobookPlayback {
   private val handler =
     CoroutineExceptionHandler { _, error ->
       Log.e("AudiobookPlayback", "Audiobook operation failed", error)
-      _saveFailed.value = true
     }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + handler)
 
@@ -79,8 +78,6 @@ internal object AudiobookPlayback {
   val book = _book.asStateFlow()
   private val _chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
   val chapters = _chapters.asStateFlow()
-  private val _saveFailed = MutableStateFlow(false)
-  val saveFailed = _saveFailed.asStateFlow()
   private val _timer = MutableStateFlow<SleepTimer?>(null)
   val timer = _timer.asStateFlow()
 
@@ -153,7 +150,6 @@ internal object AudiobookPlayback {
                 progress.reachedEnd,
               )
               savedAt[progress.item.bookId] = progress.capturedAtNanos
-              _saveFailed.value = false
 
               val currentBook = dao.getBook(progress.item.bookId)
               val sourceKey = currentBook?.book?.sourceKey
@@ -181,7 +177,6 @@ internal object AudiobookPlayback {
           throw cancelled
         } catch (error: Exception) {
           Log.e("AudiobookPlayback", "Could not save progress", error)
-          _saveFailed.value = true
         } finally {
           work.completion?.complete(Unit)
         }

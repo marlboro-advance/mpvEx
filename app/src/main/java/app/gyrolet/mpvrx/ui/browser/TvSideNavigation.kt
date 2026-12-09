@@ -103,7 +103,6 @@ internal object TvSideNavigationDefaults {
 
   const val PANEL_IN_MILLIS = 345
   const val PANEL_OUT_MILLIS = 385
-  const val COLOR_MILLIS = 180
   const val FOCUSED_SCALE = 1.06f
   val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 }

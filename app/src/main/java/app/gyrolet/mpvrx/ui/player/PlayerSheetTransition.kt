@@ -512,11 +512,6 @@ internal object PlayerSheetTransitions {
     if (motion?.id == id) cancelTimeout()
   }
 
-  /** Undoes a collapse, e.g. when the playback service could not take over. */
-  fun reverseCollapse() {
-    motion?.takeIf { it.destination == PlayerSheetDestination.MINI }?.let { reverse(it.id) }
-  }
-
   private fun reverse(id: Long) {
     val active = motion?.takeIf { it.id == id } ?: return
     active.arrived = false
