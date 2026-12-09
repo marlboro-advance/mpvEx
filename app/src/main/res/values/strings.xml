@@ -1268,6 +1268,10 @@
   <string name="ui_search_audio">Search audio…</string>
   <string name="ui_play_recent_or_first_audio">Play recent or first audio</string>
   <string name="ui_play_recent_or_first_video">Play recent or first video</string>
+  <string name="ui_resume_last_audio">Resume last audio</string>
+  <string name="ui_no_recent_audio">No recently played audio</string>
+  <string name="ui_no_recent_video">No recently played video</string>
+  <string name="ui_quick_play_direct_hint">Tap to play all songs, hold to resume the last audio</string>
   <string name="ui_add_button">Add button</string>
   <string name="compressor_start_batch">Start Batch Compression</string>
   <string name="compressor_start">Start Compression</string>

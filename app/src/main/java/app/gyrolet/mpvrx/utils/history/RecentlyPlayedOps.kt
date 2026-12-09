@@ -13,12 +13,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import android.widget.Toast
+import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.database.entities.RecentlyPlayedEntity
 import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.domain.media.model.VideoFolder
 import app.gyrolet.mpvrx.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import app.gyrolet.mpvrx.preferences.AdvancedPreferences
 import app.gyrolet.mpvrx.utils.media.ScopedHiddenFolderScanner
+import app.gyrolet.mpvrx.utils.media.fileExtension
 import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
 import app.gyrolet.mpvrx.utils.storage.storagePathKey
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +38,7 @@ object RecentlyPlayedOps {
   private val preferences: AdvancedPreferences by inject(AdvancedPreferences::class.java)
   private val context: Context by inject(Context::class.java)
 
+  private const val HISTORY_SCAN_LIMIT = 1000
   private val MEDIA_STORE_PREFIX = "content://${MediaStore.AUTHORITY}/"
   private const val LISTING_HISTORY_LIMIT = 100
 
@@ -101,10 +105,62 @@ object RecentlyPlayedOps {
 
   suspend fun getLastPlayed(): String? = getLastPlayedEntity()?.filePath
 
-  suspend fun getLastPlayedEntity(): app.gyrolet.mpvrx.database.entities.RecentlyPlayedEntity? {
+  /**
+   * Whether [entity] is audio (true), video (false) or cannot be told (null). History rows carry no
+   * media type, so the signals are tried in order: the extension of the stored path (the real
+   * file), a MediaStore audio/video URI, the provider's MIME type, and last the stored name, which
+   * can be a free-form title. Streams and providers that reveal nothing stay unknown, so they
+   * never resume from either section. May query a content provider; call off the main thread.
+   */
+  private fun isAudioEntity(entity: RecentlyPlayedEntity): Boolean? {
+    fun byExtension(source: String): Boolean? {
+      val ext = source.fileExtension().lowercase()
+      return when (ext) {
+        in FileTypeUtils.VIDEO_EXTENSIONS -> false
+        in FileTypeUtils.AUDIO_EXTENSIONS -> true
+        else -> null
+      }
+    }
+
+    val path = entity.filePath
+    byExtension(path)?.let { return it }
+    if (path.startsWith(MEDIA_STORE_PREFIX)) {
+      if ("/audio/" in path) return true
+      if ("/video/" in path) return false
+    }
+    if (path.startsWith("content://")) {
+      val mime = kotlin.runCatching { context.contentResolver.getType(Uri.parse(path)) }.getOrNull()
+      when {
+        mime == null -> Unit
+        mime.startsWith("audio/") -> return true
+        mime.startsWith("video/") -> return false
+      }
+    }
+    return byExtension(entity.fileName)
+  }
+
+  /** Tells the user that the section has nothing to resume yet. Call from the main thread. */
+  fun showNothingToResume(audio: Boolean) {
+    Toast
+      .makeText(
+        context,
+        if (audio) R.string.ui_no_recent_audio else R.string.ui_no_recent_video,
+        Toast.LENGTH_SHORT,
+      ).show()
+  }
+
+  /**
+   * The most recent playable history entry. With [audio] set, only audio (true) or only video
+   * (false) entries are considered, so each section resumes only its own last played item.
+   * Returns null when that section has no history yet.
+   */
+  suspend fun getLastPlayedEntity(audio: Boolean? = null): RecentlyPlayedEntity? {
     return withContext(Dispatchers.IO) {
-      val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
-      for (entity in recent) {
+      // The whole history is walked lazily, so a long run of the other type cannot hide an older
+      // entry of this section.
+      val history = kotlin.runCatching { repository.getRecentlyPlayed(limit = HISTORY_SCAN_LIMIT) }.getOrDefault(emptyList())
+      for (entity in history) {
+        if (audio != null && isAudioEntity(entity) != audio) continue
         val path = entity.filePath
         val mediaStoreRow = mediaStoreRow(path)
         if (mediaStoreRow != null) {
@@ -133,7 +189,7 @@ object RecentlyPlayedOps {
    */
   suspend fun lastPlayedOf(
     videos: List<Video>,
-    limit: Int = LISTING_HISTORY_LIMIT,
+    limit: Int = HISTORY_SCAN_LIMIT,
   ): Video? =
     withContext(Dispatchers.IO) {
       if (videos.isEmpty()) return@withContext null

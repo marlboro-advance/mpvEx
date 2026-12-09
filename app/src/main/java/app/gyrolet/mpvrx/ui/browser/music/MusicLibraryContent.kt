@@ -14,6 +14,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,10 +86,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -168,6 +176,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.koin.compose.koinInject
@@ -748,16 +757,71 @@ fun MusicLibraryContent(
                       TooltipAnchorPosition.Above
                     },
                   ),
-                tooltip = { PlainTooltip { Text(stringResource(R.string.ui_toggle_menu)) } },
+                tooltip = {
+                  PlainTooltip {
+                    Text(
+                      stringResource(
+                        if (quickPlayFabDirect) R.string.ui_quick_play_direct_hint else R.string.ui_toggle_menu,
+                      ),
+                    )
+                  }
+                },
                 state = rememberTooltipState(),
               ) {
+                // Direct mode: tap plays all songs, holding resumes the last audio.
+                val haptics = LocalHapticFeedback.current
+                val resumeLabel = stringResource(R.string.ui_resume_last_audio)
+                val resumeLastAudio: () -> Unit = {
+                  scope.launch {
+                    val last = RecentlyPlayedOps.getLastPlayedEntity(audio = true)
+                    if (last != null) {
+                      MediaUtils.playFile(last.filePath, context, "recently_played_button")
+                    } else {
+                      RecentlyPlayedOps.showNothingToResume(audio = true)
+                    }
+                  }
+                }
                 ToggleFloatingActionButton(
                   modifier =
                     Modifier
                       .animateFloatingActionButton(
                         visible = isFabShouldBeVisible,
                         alignment = Alignment.BottomEnd,
-                      ).focusableWhen(isFabShouldBeVisible),
+                      ).focusableWhen(isFabShouldBeVisible)
+                      .semantics {
+                        if (quickPlayFabDirect) {
+                          onLongClick(label = resumeLabel) {
+                            resumeLastAudio()
+                            true
+                          }
+                        }
+                      }.pointerInput(quickPlayFabDirect) {
+                        if (!quickPlayFabDirect) return@pointerInput
+                        // Watch in the Initial pass so the button's own click handling can't hide the press.
+                        awaitEachGesture {
+                          val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                          val released =
+                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                              waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                            }
+                          val held = currentEvent.changes.firstOrNull { it.id == down.id }
+                          val stillHeldOnButton =
+                            released == null &&
+                              held != null &&
+                              held.pressed &&
+                              held.position.x in 0f..size.width.toFloat() &&
+                              held.position.y in 0f..size.height.toFloat()
+                          if (stillHeldOnButton) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            // Resume only when the finger lifts on the button; the release is
+                            // consumed so it isn't also a tap. Lifting elsewhere cancels.
+                            waitForUpOrCancellation(pass = PointerEventPass.Initial)?.let { up ->
+                              up.consume()
+                              resumeLastAudio()
+                            }
+                          }
+                        }
+                      },
                   checked = isFabExpanded.value && !quickPlayFabDirect,
                   onCheckedChange = {
                     if (quickPlayFabDirect) {
@@ -795,6 +859,21 @@ fun MusicLibraryContent(
                 },
                 icon = { Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null) },
                 text = { Text("Play All Songs") },
+              )
+              FloatingActionButtonMenuItem(
+                onClick = {
+                  isFabExpanded.value = false
+                  scope.launch {
+                    val last = RecentlyPlayedOps.getLastPlayedEntity(audio = true)
+                    if (last != null) {
+                      MediaUtils.playFile(last.filePath, context, "recently_played_button")
+                    } else {
+                      RecentlyPlayedOps.showNothingToResume(audio = true)
+                    }
+                  }
+                },
+                icon = { Icon(Icons.RoundedFilled.History, contentDescription = null) },
+                text = { Text(stringResource(R.string.ui_resume_last_audio)) },
               )
               FloatingActionButtonMenuItem(
                 onClick = {
