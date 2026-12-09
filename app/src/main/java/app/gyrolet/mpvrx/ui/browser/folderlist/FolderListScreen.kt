@@ -893,6 +893,8 @@ object FolderListScreen : Screen {
                                 lastPlayed.videoTitle?.takeIf { it.isNotBlank() }
                                   ?: lastPlayed.fileName.takeIf { it.isNotBlank() },
                             )
+                          } else {
+                            RecentlyPlayedOps.showNothingToResume(audio = audioOnly)
                           }
                         }
                       } else {
@@ -943,6 +945,8 @@ object FolderListScreen : Screen {
                       val lastPlayed = RecentlyPlayedOps.getLastPlayedEntity(audio = audioOnly)
                       if (lastPlayed != null) {
                         MediaUtils.playFile(lastPlayed.filePath, context, "recently_played_button")
+                      } else {
+                        RecentlyPlayedOps.showNothingToResume(audio = audioOnly)
                       }
                     }
                   },

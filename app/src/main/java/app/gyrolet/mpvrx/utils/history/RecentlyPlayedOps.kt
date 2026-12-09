@@ -13,11 +13,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import android.widget.Toast
+import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.database.entities.RecentlyPlayedEntity
 import app.gyrolet.mpvrx.domain.media.model.Video
 import app.gyrolet.mpvrx.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import app.gyrolet.mpvrx.preferences.AdvancedPreferences
 import app.gyrolet.mpvrx.utils.media.ScopedHiddenFolderScanner
+import app.gyrolet.mpvrx.utils.media.fileExtension
+import app.gyrolet.mpvrx.utils.storage.FileTypeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +37,7 @@ object RecentlyPlayedOps {
   private val preferences: AdvancedPreferences by inject(AdvancedPreferences::class.java)
   private val context: Context by inject(Context::class.java)
 
+  private const val HISTORY_SCAN_LIMIT = 1000
   private val MEDIA_STORE_PREFIX = "content://${MediaStore.AUTHORITY}/"
 
   private class MediaStoreRow(
@@ -99,31 +104,47 @@ object RecentlyPlayedOps {
   suspend fun getLastPlayed(): String? = getLastPlayedEntity()?.filePath
 
   /**
-   * True when [entity] is an audio file. History rows carry no media type, and the stored name is
-   * often a title or a content:// URI without an extension, so the signals are tried in order:
-   * known audio/video extension of the name or path, a MediaStore audio/video URI, then the
-   * provider's MIME type.
+   * Whether [entity] is audio (true), video (false) or cannot be told (null). History rows carry no
+   * media type, so the signals are tried in order: the extension of the stored path (the real
+   * file), a MediaStore audio/video URI, the provider's MIME type, and last the stored name, which
+   * can be a free-form title. Streams and providers that reveal nothing stay unknown, so they
+   * never resume from either section. May query a content provider; call off the main thread.
    */
-  fun isAudioEntity(entity: RecentlyPlayedEntity): Boolean {
-    val audioExts = app.gyrolet.mpvrx.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
-    val videoExts = app.gyrolet.mpvrx.utils.storage.FileTypeUtils.VIDEO_EXTENSIONS
-    val candidates =
-      listOf(entity.fileName, entity.filePath.substringBefore('?')).map {
-        it.substringAfterLast('.', "").lowercase()
+  private fun isAudioEntity(entity: RecentlyPlayedEntity): Boolean? {
+    fun byExtension(source: String): Boolean? {
+      val ext = source.fileExtension().lowercase()
+      return when (ext) {
+        in FileTypeUtils.VIDEO_EXTENSIONS -> false
+        in FileTypeUtils.AUDIO_EXTENSIONS -> true
+        else -> null
       }
-    if (candidates.any { it in audioExts }) return true
-    if (candidates.any { it in videoExts }) return false
+    }
 
     val path = entity.filePath
+    byExtension(path)?.let { return it }
     if (path.startsWith(MEDIA_STORE_PREFIX)) {
       if ("/audio/" in path) return true
       if ("/video/" in path) return false
     }
     if (path.startsWith("content://")) {
       val mime = kotlin.runCatching { context.contentResolver.getType(Uri.parse(path)) }.getOrNull()
-      if (mime != null) return mime.startsWith("audio/")
+      when {
+        mime == null -> Unit
+        mime.startsWith("audio/") -> return true
+        mime.startsWith("video/") -> return false
+      }
     }
-    return false
+    return byExtension(entity.fileName)
+  }
+
+  /** Tells the user that the section has nothing to resume yet. Call from the main thread. */
+  fun showNothingToResume(audio: Boolean) {
+    Toast
+      .makeText(
+        context,
+        if (audio) R.string.ui_no_recent_audio else R.string.ui_no_recent_video,
+        Toast.LENGTH_SHORT,
+      ).show()
   }
 
   /**
@@ -131,12 +152,13 @@ object RecentlyPlayedOps {
    * (false) entries are considered, so each section resumes only its own last played item.
    * Returns null when that section has no history yet.
    */
-  suspend fun getLastPlayedEntity(audio: Boolean? = null): app.gyrolet.mpvrx.database.entities.RecentlyPlayedEntity? {
+  suspend fun getLastPlayedEntity(audio: Boolean? = null): RecentlyPlayedEntity? {
     return withContext(Dispatchers.IO) {
-      val all = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
-      val matching = if (audio == null) all else all.filter { isAudioEntity(it) == audio }
-      val recent = matching
-      for (entity in recent) {
+      // The whole history is walked lazily, so a long run of the other type cannot hide an older
+      // entry of this section.
+      val history = kotlin.runCatching { repository.getRecentlyPlayed(limit = HISTORY_SCAN_LIMIT) }.getOrDefault(emptyList())
+      for (entity in history) {
+        if (audio != null && isAudioEntity(entity) != audio) continue
         val path = entity.filePath
         val mediaStoreRow = mediaStoreRow(path)
         if (mediaStoreRow != null) {
@@ -165,7 +187,7 @@ object RecentlyPlayedOps {
    */
   suspend fun lastPlayedOf(
     videos: List<Video>,
-    limit: Int = 100,
+    limit: Int = HISTORY_SCAN_LIMIT,
   ): Video? =
     withContext(Dispatchers.IO) {
       if (videos.isEmpty()) return@withContext null

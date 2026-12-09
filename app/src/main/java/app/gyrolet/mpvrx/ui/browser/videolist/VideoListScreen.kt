@@ -485,31 +485,30 @@ data class VideoListScreen(
                     ).focusableWhen(isFabShouldBeVisible),
                 onClick = {
                   coroutineScope.launch {
-                    // Resume only within this section's media type (video vs audio) in mixed folders.
+                    // Queues and resume stay within this section's media type (video vs audio).
                     val sectionVideos = sortedVideos.filter { it.isAudio == isAudio }
+                    if (sectionVideos.isEmpty()) {
+                      RecentlyPlayedOps.showNothingToResume(isAudio)
+                      return@launch
+                    }
                     if (scopedFolder) {
                       val lastPlayed = RecentlyPlayedOps.lastPlayedOf(sectionVideos)
-                      val startIndex =
-                        (lastPlayed ?: sectionVideos.firstOrNull())?.let(sortedVideos::indexOf)?.coerceAtLeast(0) ?: 0
-                      if (playerPreferences.shouldBuildAutomaticQueue(sortedVideos[startIndex].isAudio)) {
-                        MediaUtils.playFiles(sortedVideos, context, startIndex, "video_list")
+                      val startIndex = lastPlayed?.let(sectionVideos::indexOf)?.coerceAtLeast(0) ?: 0
+                      if (playerPreferences.shouldBuildAutomaticQueue(sectionVideos[startIndex].isAudio)) {
+                        MediaUtils.playFiles(sectionVideos, context, startIndex, "video_list")
                       } else {
-                        MediaUtils.playFile(sortedVideos[startIndex], context, "video_list")
+                        MediaUtils.playFile(sectionVideos[startIndex], context, "video_list")
                       }
                       return@launch
                     }
                     val lastPlayedInFolder = RecentlyPlayedOps.lastPlayedOf(sectionVideos)
 
                     if (archiveFolder) {
-                      MediaUtils.playFiles(sortedVideos, context, launchSource = "zip_folder")
+                      MediaUtils.playFiles(sectionVideos, context, launchSource = "zip_folder")
                     } else if (lastPlayedInFolder != null) {
                       MediaUtils.playFile(lastPlayedInFolder, context, "recently_played_button")
                     } else {
-                      MediaUtils.playFile(
-                        sectionVideos.firstOrNull() ?: sortedVideosWithInfo.first().video,
-                        context,
-                        "first_video_button",
-                      )
+                      MediaUtils.playFile(sectionVideos.first(), context, "first_video_button")
                     }
                   }
                 },
