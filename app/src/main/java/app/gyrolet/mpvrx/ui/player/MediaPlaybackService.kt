@@ -42,9 +42,11 @@ import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.media.MediaBrowserServiceCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.session.MediaButtonReceiver
@@ -988,9 +990,9 @@ class MediaPlaybackService :
   /** Widget, notification and mini player buttons arrive as start intents with an action. */
   private fun dispatchStartAction(intent: Intent) {
     when (intent.action) {
-      ACTION_NOTIFICATION_PREVIOUS -> playPreviousFromSession()
-      ACTION_NOTIFICATION_PLAY_PAUSE -> togglePlaybackFromNotification()
-      ACTION_NOTIFICATION_NEXT -> playNextFromSession()
+      ACTION_NOTIFICATION_PREVIOUS -> handleMediaSkipAction(next = false)
+      ACTION_NOTIFICATION_PLAY_PAUSE -> handleMediaPlayAction()
+      ACTION_NOTIFICATION_NEXT -> handleMediaSkipAction(next = true)
       ACTION_NOTIFICATION_SHUFFLE -> {
         if (canHandleTransportAction()) {
           setShuffleFromControls(!PlaybackSession.queue.value.shuffleEnabled)
@@ -1312,13 +1314,24 @@ class MediaPlaybackService :
     return true
   }
 
-  private fun handleMediaPlayAction(shouldPlay: Boolean) {
-    when (gesturePreferences.mediaPlayGesture.get()) {
-      SingleActionGesture.PlayPause -> {
-        if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership(reclaim = true)) return
-        PlaybackSession.setPropertyBoolean("pause", !shouldPlay)
-        refreshTransportControls()
+  private fun handleMediaSkipAction(next: Boolean) {
+    if (!canHandleTransportAction()) return
+    val gesture = if (next) gesturePreferences.mediaNextGesture else gesturePreferences.mediaPreviousGesture
+    when (gesture.get()) {
+      SingleActionGesture.Seek -> if (next) playNextFromSession() else playPreviousFromSession()
+      SingleActionGesture.PlayPause -> setMediaPlayback()
+      SingleActionGesture.Custom -> {
+        val key = if (next) CustomKeyCodes.MediaNext else CustomKeyCodes.MediaPrevious
+        PlaybackSession.command("keypress", key.keyCode)
       }
+      SingleActionGesture.None -> Unit
+    }
+  }
+
+  private fun handleMediaPlayAction(shouldPlay: Boolean? = null) {
+    if (!canHandleTransportAction()) return
+    when (gesturePreferences.mediaPlayGesture.get()) {
+      SingleActionGesture.PlayPause -> setMediaPlayback(shouldPlay)
       SingleActionGesture.Custom -> PlaybackSession.command("keypress", CustomKeyCodes.MediaPlay.keyCode)
       SingleActionGesture.Seek,
       SingleActionGesture.None,
@@ -1496,11 +1509,10 @@ class MediaPlaybackService :
     MediaPlayerWidget.requestUpdate(this)
   }
 
-  private fun togglePlaybackFromNotification() {
-    if (!canHandleTransportAction()) return
-    val shouldPlay = PlaybackSession.getPropertyBoolean("pause") != false
-    if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership(reclaim = true)) return
-    paused = !shouldPlay
+  private fun setMediaPlayback(shouldPlay: Boolean? = null) {
+    val play = shouldPlay ?: (PlaybackSession.getPropertyBoolean("pause") != false)
+    if (play && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership(reclaim = true)) return
+    paused = !play
     PlaybackSession.setPropertyBoolean("pause", paused)
     refreshTransportControls()
   }
@@ -1752,6 +1764,19 @@ class MediaPlaybackService :
       MediaSessionCompat(this, TAG).apply {
         setCallback(
           object : MediaSessionCompat.Callback() {
+            override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
+              val event = IntentCompat.getParcelableExtra(mediaButtonEvent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+              when (event?.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                  if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    handleMediaSkipAction(next = event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT)
+                  }
+                  return true
+                }
+                else -> return super.onMediaButtonEvent(mediaButtonEvent)
+              }
+            }
+
             override fun onPlay() {
               if (!canHandleTransportAction()) return
               Log.d(TAG, "onPlay called")
@@ -1787,13 +1812,13 @@ class MediaPlaybackService :
             override fun onSkipToNext() {
               if (!canHandleTransportAction()) return
               Log.d(TAG, "onSkipToNext called")
-              playNextFromSession()
+              handleMediaSkipAction(next = true)
             }
 
             override fun onSkipToPrevious() {
               if (!canHandleTransportAction()) return
               Log.d(TAG, "onSkipToPrevious called")
-              playPreviousFromSession()
+              handleMediaSkipAction(next = false)
             }
 
             override fun onSkipToQueueItem(id: Long) {

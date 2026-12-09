@@ -6510,11 +6510,11 @@ class PlayerActivity :
     // Transport intents control the existing session and must not replace its media/source intent.
     when (intent.action) {
       MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS -> {
-        playPreviousQueueItem()
+        viewModel.handleMediaPrevious(useQueue = true)
         return
       }
       MediaPlaybackService.ACTION_NOTIFICATION_NEXT -> {
-        playNextQueueItem()
+        viewModel.handleMediaNext(useQueue = true)
         return
       }
       MediaPlaybackService.ACTION_OPEN_PLAYER -> {
@@ -7858,7 +7858,12 @@ class PlayerActivity :
         }
         TvPlayerRemoteAction.TOGGLE_PLAYBACK -> {
           consumedTvRemoteKeys += keyCode
-          if ((event?.repeatCount ?: 0) == 0) viewModel.pauseUnpause()
+          if ((event?.repeatCount ?: 0) == 0) {
+            when (keyCode) {
+              KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> viewModel.handleMediaPlayPause()
+              else -> viewModel.pauseUnpause()
+            }
+          }
           viewModel.showControls()
           return true
         }
@@ -7880,10 +7885,10 @@ class PlayerActivity :
           consumedTvRemoteKeys += keyCode
           if ((event?.repeatCount ?: 0) == 0) {
             when (keyCode) {
-              KeyEvent.KEYCODE_MEDIA_PLAY -> viewModel.unpause()
-              KeyEvent.KEYCODE_MEDIA_PAUSE -> viewModel.pause()
-              KeyEvent.KEYCODE_MEDIA_PREVIOUS -> viewModel.playPrevious()
-              KeyEvent.KEYCODE_MEDIA_NEXT -> viewModel.playNext()
+              KeyEvent.KEYCODE_MEDIA_PLAY -> viewModel.handleMediaPlayPause(shouldPlay = true)
+              KeyEvent.KEYCODE_MEDIA_PAUSE -> viewModel.handleMediaPlayPause(shouldPlay = false)
+              KeyEvent.KEYCODE_MEDIA_PREVIOUS -> viewModel.handleMediaPrevious(useQueue = true)
+              KeyEvent.KEYCODE_MEDIA_NEXT -> viewModel.handleMediaNext(useQueue = true)
             }
           }
           return true
@@ -8025,12 +8030,12 @@ class PlayerActivity :
       }
 
       KeyEvent.KEYCODE_MEDIA_PLAY -> {
-        viewModel.unpause()
+        viewModel.handleMediaPlayPause(shouldPlay = true)
         return true
       }
 
       KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-        viewModel.pause()
+        viewModel.handleMediaPlayPause(shouldPlay = false)
         return true
       }
 

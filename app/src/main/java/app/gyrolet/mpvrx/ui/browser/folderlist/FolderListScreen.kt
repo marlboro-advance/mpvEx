@@ -1675,7 +1675,7 @@ private fun GridContent(
           .localPathOf(android.net.Uri.parse(it)) ?: it
       }
     }
-  val recentlyPlayedParent = remember(recentlyPlayedPath) { recentlyPlayedPath?.let(::File)?.parent }
+  val recentlyPlayedParent = remember(recentlyPlayedPath) { storagePathKey(recentlyPlayedPath?.let(::File)?.parent) }
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val browserPreferences = org.koin.compose.koinInject<app.gyrolet.mpvrx.preferences.BrowserPreferences>()
@@ -1728,7 +1728,7 @@ private fun GridContent(
           app.gyrolet.mpvrx.utils.media.ScopedHiddenFolderScanner
             .localPathOf(android.net.Uri.parse(folder.path))
             ?: folder.path
-        val isRecentlyPlayed = recentlyPlayedParent == folderPath
+        val isRecentlyPlayed = recentlyPlayedParent != null && recentlyPlayedParent == storagePathKey(folderPath)
         val newCount = newCountByBucketId[folder.bucketId] ?: 0
 
         val isActive = isDualPaneActive && folder.bucketId == selectedFolderBucketId
@@ -1841,7 +1841,7 @@ private fun ListContent(
           .localPathOf(android.net.Uri.parse(it)) ?: it
       }
     }
-  val recentlyPlayedParent = remember(recentlyPlayedPath) { recentlyPlayedPath?.let(::File)?.parent }
+  val recentlyPlayedParent = remember(recentlyPlayedPath) { storagePathKey(recentlyPlayedPath?.let(::File)?.parent) }
 
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -1867,7 +1867,7 @@ private fun ListContent(
           app.gyrolet.mpvrx.utils.media.ScopedHiddenFolderScanner
             .localPathOf(android.net.Uri.parse(folder.path))
             ?: folder.path
-        val isRecentlyPlayed = recentlyPlayedParent == folderPath
+        val isRecentlyPlayed = recentlyPlayedParent != null && recentlyPlayedParent == storagePathKey(folderPath)
         val newCount = newCountByBucketId[folder.bucketId] ?: 0
 
         val isActive = isDualPaneActive && folder.bucketId == selectedFolderBucketId

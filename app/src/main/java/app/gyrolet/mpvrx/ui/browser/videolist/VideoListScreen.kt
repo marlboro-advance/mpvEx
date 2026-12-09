@@ -185,7 +185,6 @@ data class VideoListScreen(
     val videos by viewModel.videos.collectAsState()
     val videosWithPlaybackInfo by viewModel.videosWithPlaybackInfo.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
-    val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsState()
     val lastPlayedInFolderPath by viewModel.lastPlayedInFolderPath.collectAsState()
     val videosWereDeletedOrMoved by viewModel.videosWereDeletedOrMoved.collectAsState()
     val archiveFolder = remember(bucketId) { ZipArchiveMedia.isBrowserPath(bucketId) }
@@ -585,7 +584,7 @@ data class VideoListScreen(
             videosWithInfo = displayedVideosWithInfo,
             isLoading = isLoading && videos.isEmpty(),
             isRefreshing = isRefreshing,
-            recentlyPlayedFilePath = lastPlayedInFolderPath ?: recentlyPlayedFilePath,
+            recentlyPlayedFilePath = lastPlayedInFolderPath,
             highlightedSongSource = highlightedSongSource,
             songKeyToReveal = songKeyToReveal,
             onSongRevealed = { songKeyToReveal = null },
@@ -914,7 +913,6 @@ internal fun VideoListContent(
   onSongRevealed: () -> Unit = {},
 ) {
   val archiveFolder = remember(folderId) { ZipArchiveMedia.isBrowserPath(folderId) }
-  val highlightedPath = highlightedSongSource ?: recentlyPlayedFilePath
   val swipeScope = rememberCoroutineScope()
   val swipeActions = rememberVideoSwipeActions(audioOnly = isAudio) { swipeScope.launch { onRefresh() } }
   val thumbnailRepository = koinInject<ThumbnailRepository>()
@@ -1251,7 +1249,9 @@ internal fun VideoListContent(
                   contentType = { "video_item" },
                 ) { index ->
                   val videoWithInfo = videosWithInfo[index]
-                  val isRecentlyPlayed = RecentlyPlayedOps.matchesVideoPath(highlightedPath, videoWithInfo.video)
+                  val isRecentlyPlayed =
+                    RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoWithInfo.video) ||
+                      RecentlyPlayedOps.matchesVideoPath(highlightedSongSource, videoWithInfo.video)
 
                   VideoCard(
                     video = videoWithInfo.video,
@@ -1322,7 +1322,9 @@ internal fun VideoListContent(
                   contentType = { "video_item" },
                 ) { index ->
                   val videoWithInfo = videosWithInfo[index]
-                  val isRecentlyPlayed = RecentlyPlayedOps.matchesVideoPath(highlightedPath, videoWithInfo.video)
+                  val isRecentlyPlayed =
+                    RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoWithInfo.video) ||
+                      RecentlyPlayedOps.matchesVideoPath(highlightedSongSource, videoWithInfo.video)
 
                   VideoCard(
                     video = videoWithInfo.video,

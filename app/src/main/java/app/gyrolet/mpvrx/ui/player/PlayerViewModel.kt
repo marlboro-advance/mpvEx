@@ -6947,9 +6947,9 @@ class PlayerViewModel(
     }
   }
 
-  fun handleMediaPrevious() {
+  fun handleMediaPrevious(useQueue: Boolean = false) {
     when (gesturePreferences.mediaPreviousGesture.get()) {
-      SingleActionGesture.Seek -> leftSeek()
+      SingleActionGesture.Seek -> if (useQueue) playPrevious() else leftSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
@@ -6959,9 +6959,14 @@ class PlayerViewModel(
     }
   }
 
-  fun handleMediaPlayPause() {
+  fun handleMediaPlayPause(shouldPlay: Boolean? = null) {
     when (gesturePreferences.mediaPlayGesture.get()) {
-      SingleActionGesture.PlayPause -> pauseUnpause()
+      SingleActionGesture.PlayPause ->
+        when (shouldPlay) {
+          true -> unpause()
+          false -> pause()
+          null -> pauseUnpause()
+        }
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
           PlaybackSession.command("keypress", CustomKeyCodes.MediaPlay.keyCode)
@@ -6972,9 +6977,9 @@ class PlayerViewModel(
     }
   }
 
-  fun handleMediaNext() {
+  fun handleMediaNext(useQueue: Boolean = false) {
     when (gesturePreferences.mediaNextGesture.get()) {
-      SingleActionGesture.Seek -> rightSeek()
+      SingleActionGesture.Seek -> if (useQueue) playNext() else rightSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
